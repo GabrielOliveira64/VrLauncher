@@ -2,7 +2,7 @@
 # Modo AR (6DoF) do VR Launcher: tudo do 6DoF fica neste arquivo.
 # Para atualizar: envie um modo-ar.sh novo para o repositorio, substituindo este.
 set -e
-echo "modo-ar.sh: Fase 26 - IA na GPU por padrao, barra flutuante na aba Mundos (2026-12-02)"
+echo "modo-ar.sh: Fase 27 - barra flutuante independente (janela propria) acima da aba (2026-12-02)"
 mkdir -p app/src/main/java/com/vr/launcher
 cat > /tmp/vr_orig_ui.js <<'JSEOF'
 var tabAju = mk2('tab', '<div class="tt">AJUSTES</div><div class="cfl"></div>'); tabAju.style.zIndex = 200;
@@ -1353,6 +1353,8 @@ final class ArPanel {
   final boolean hello;
   /** Tela de carregamento: pagina propria (ArLoadPage). */
   final boolean loading;
+  /** Barra flutuante das abas do menu: pagina propria (ArFbarPage). */
+  final boolean fbar;
   private long downTime = 0;
   private Runnable tick, watchdog;
 
@@ -1367,6 +1369,7 @@ final class ArPanel {
     this.more = menu && ArActivity.MORE_URL.equals(url);
     this.hello = menu && ArActivity.HELLO_URL.equals(url);
     this.loading = menu && ArActivity.LOAD_URL.equals(url);
+    this.fbar = menu && ArActivity.FBAR_URL.equals(url);
     this.id = ++seq;
     tabs.add(new Tab(url));
     android.opengl.Matrix.setIdentityM(stm, 0);
@@ -1627,6 +1630,7 @@ final class ArPanel {
       else if (vid) t.web.loadDataWithBaseURL("https://vrlauncher.local/", ArVidPage.HTML, "text/html", "utf-8", null);
       else if (loading) t.web.loadDataWithBaseURL("https://vrlauncher.local/", ArLoadPage.HTML, "text/html", "utf-8", null);
       else if (hello) t.web.loadDataWithBaseURL("https://vrlauncher.local/", ArHelloPage.HTML, "text/html", "utf-8", null);
+      else if (fbar) t.web.loadDataWithBaseURL("https://vrlauncher.local/", ArFbarPage.HTML, "text/html", "utf-8", null);
       else if (more) t.web.loadDataWithBaseURL("https://vrlauncher.local/", ArMorePage.HTML, "text/html", "utf-8", null);
       else if (menu) t.web.loadDataWithBaseURL("https://vrlauncher.local/", ArMenuPage.HTML, "text/html", "utf-8", null);
       else t.web.loadUrl(t.url);
@@ -2678,6 +2682,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
       updateLoad(nowMs);
       updateHello(nowMs);
       placeTab();
+      placeFbar();
       placeKb();
       placeMore();
 
@@ -3824,7 +3829,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
 
   /** Mantem cada janela presa a uma ancora valida; se o ARCore derrubar a ancora, recria na ultima posicao boa. */
   private void maintainAnchors(Session s) {
-    for (Win w : wins) { if (!w.linked && !w.kb && w != moreWin) maintain1(s, w); }
+    for (Win w : wins) { if (!w.linked && !w.kb && w != moreWin && w != fbarWin) maintain1(s, w); }
     if (railWin != null) maintain1(s, railWin);
   }
 
@@ -3886,7 +3891,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
       GLES20.glUniform1f(winRadLoc, CORNER_R * w.s);
       GLES20.glUniform1f(winSLoc, w.s);
       GLES20.glUniform1f(winDimLoc, w == loadWin ? 1f : dimV);
-      GLES20.glUniform1f(winGlassLoc, w == helloWin ? 2f : (w == tabWin || w == moreWin) ? 1f : 0f);
+      GLES20.glUniform1f(winGlassLoc, w == helloWin ? 2f : (w == tabWin || w == moreWin || w == fbarWin) ? 1f : 0f);
       modelOf(w);
       Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
       GLES20.glUniformMatrix4fv(winMvpLoc, 1, false, mvp, 0);
@@ -4787,6 +4792,45 @@ final class ArRenderer implements GLSurfaceView.Renderer {
 
   /** Barra flutuante ligada: na aba Mundos o trilho some e a barra (dentro da pagina) assume. */
   volatile boolean fbarOn = false;
+  private Win fbarWin = null;
+  static final int FBAR_PH = 84;   // altura do painel da barra (px): bem mais baixa que a de uma aba
+
+  /** Barra flutuante: janela propria, fora da aba, acima dela com um pequeno espaco. */
+  private void placeFbar() {
+    boolean want = railGone();
+    if (fbarWin == null && want && session != null) {
+      ArPanel p = new ArPanel(act, ArActivity.PW, FBAR_PH, ArActivity.DPI, ArActivity.FBAR_URL, true);
+      p.glInit();
+      panels.add(p);
+      fbarWin = addWindowP(session, tabWin.current(), p, true, false);
+      fbarWin.hh = HW * FBAR_PH / (float) ArActivity.PW;
+    }
+    if (fbarWin == null) return;
+    fbarWin.hidden = !want;
+    if (!want) return;
+    fbarWin.s = tabWin.s;
+    fbarWin.pose = tabWin.current().compose(Pose.makeTranslation(0f, (tabWin.hh + fbarWin.hh) * tabWin.s + 0.014f, 0f));
+  }
+
+  /** A aba (pagina) manda o estado; a barra so desenha. */
+  void fbarSet(String json) {
+    Win f = fbarWin;
+    if (f != null && f.panel != null) f.panel.eval("fbSet(" + json + ")");
+  }
+
+  /** A barra pede o estado atual (acabou de aparecer). */
+  void fbarAsk() {
+    Win t = tabWin;
+    if (t != null && t.panel != null) t.panel.eval("fbRender()");
+  }
+
+  /** Toque na barra: repassa o comando para a pagina da aba (so comandos conhecidos). */
+  void fbarCmd(String c) {
+    Win t = tabWin;
+    if (t == null || t.panel == null) return;
+    if (c.equals("fback") || c.equals("add") || c.equals("fav") || c.equals("trash") || c.equals("exit") || c.equals("prev") || c.equals("next") || c.equals("fclose"))
+      t.panel.eval("sCmd('" + c + "')");
+  }
   private boolean railGone() { return fbarOn && menuTab == 2 && tabWin != null && !tabWin.hidden; }
 
   private void hideMenu() {
@@ -4861,7 +4905,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
       + "  ia(" + tracker.delegateName + "): " + Math.round(tracker.detFps) + " fps / " + Math.round(tracker.detMs) + " ms"
       + "  atraso: " + Math.round(handAgeMs) + " ms";
     int noAnchor = 0;
-    for (Win w : wins) if (w.anchor == null && !w.linked && !w.kb && w != moreWin) noAnchor++;
+    for (Win w : wins) if (w.anchor == null && !w.linked && !w.kb && w != moreWin && w != fbarWin) noAnchor++;
     String st = dragWin != null ? "mover" : sizeWin != null ? "redimensionar" : touchWin != null ? "toque" : dropT != null ? "agrupar" : fistProg > 0f ? "punho" : pend != null ? "segurando..." : "-";
     String l4 = "janelas: " + webCount() + " (+menu)" + "  sem ancora: " + noAnchor + "  acao: " + st;
     String l5 = "cam: " + fmt(camP[0]) + " " + fmt(camP[1]) + " " + fmt(camP[2]) + " m";
@@ -5636,6 +5680,7 @@ public class ArActivity extends Activity {
   static final String MORE_URL = "about:more";
   static final String HELLO_URL = "about:hello";
   static final String LOAD_URL = "about:load";
+  static final String FBAR_URL = "about:fbar";
   /** Aba do menu que a pagina deve mostrar (lida pela pagina via ArMenu.page()). */
   volatile String menuPage = "web";
 
@@ -5900,6 +5945,9 @@ public class ArActivity extends Activity {
     if (a == null) return;
     if ("orig".equals(a)) { exitToOriginal(); return; }
     if ("center".equals(a)) { renderer.recenter(); return; }
+    if (a.startsWith("fbs:")) { renderer.fbarSet(a.substring(4)); return; }
+    if (a.startsWith("fbc:")) { renderer.fbarCmd(a.substring(4)); return; }
+    if ("fbq".equals(a)) { renderer.fbarAsk(); return; }
     if ("closetab".equals(a)) { queueGl(new Runnable() { @Override public void run() { renderer.closeTabNow(); } }); return; }
     if ("gpu".equals(a)) { tracker.toggleDelegate(); prefs.edit().putBoolean("gpu", tracker.wantsGpu()).apply(); savePrefs(); return; }
     if ("closemenu".equals(a)) { queueGl(new Runnable() { @Override public void run() { renderer.closeMenuNow(); } }); return; }
@@ -6377,16 +6425,6 @@ final class ArMenuPage {
     ".sv{display:none}\n" +
     ".sv.on{display:block}\n" +
     ".sv>.hd{padding:0 46px 9px 0;margin:0 0 12px;border-bottom:1px solid;border-image:linear-gradient(90deg,rgba(255,255,255,.38),rgba(255,255,255,.12) 55%,rgba(255,255,255,0)) 1}\n" +
-    "#fbar{display:none;position:absolute;left:12px;right:12px;top:8px;height:50px;border-radius:25px;padding:0 8px;align-items:center;gap:4px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);z-index:8}\n" +
-    ".fbb{width:38px;height:38px;border-radius:19px;display:flex;align-items:center;justify-content:center;flex:none}\n" +
-    ".fbb svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}\n" +
-    ".fbb.on{background:#5eead4;color:#04201c}\n" +
-    ".fbb.fv.on{background:transparent;color:#ff4d5e}\n" +
-    ".fbb.fv.on svg{fill:#ff4d5e}\n" +
-    ".fbb:active{background:#fff;color:#000}\n" +
-    ".fbs{flex:1}\n" +
-    ".fbp{display:flex;align-items:center;gap:2px;font-size:13px}\n" +
-    "body.fbm #p-space{padding-top:72px}\n" +
     "body.fbm #sh,body.fbm #xb{display:none}\n" +
     "#xb{position:absolute;right:12px;top:10px;width:34px;height:34px;border-radius:17px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;z-index:9}\n" +
     "#xb svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}\n" +
@@ -6418,7 +6456,6 @@ final class ArMenuPage {
     "</style></head>\n" +
     "<body><div id=\"app\">\n" +
     "<div id=\"main\">\n" +
-    "  <div id=\"fbar\"></div>\n" +
     "  <div id=\"xb\" data-x=\"1\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></div>\n" +
     "  <div class=\"pg\" id=\"p-help\"><div class=\"hd\"><div class=\"back\" data-go=\"cfg\">&lsaquo; Voltar</div><h1>AJUDA</h1></div><div class=\"hl\">\n" +
     "    <div class=\"hi\"><b>Pin&ccedil;a</b> (polegar + indicador) &mdash; toca e clica</div>\n" +
@@ -6506,7 +6543,7 @@ final class ArMenuPage {
     "  if(k==='edit')ovShow('menu');else if(k==='close')ovShow('');else if(k==='ebk')ovShow('menu');\n" +
     "  else if(k==='prev'){WP=(WP+np-1)%np;webRender();}else if(k==='next'){WP=(WP+1)%np;webRender();}});\n" +
     "setInterval(function(){if(cur==='web'&&!EV&&loadSites(false))webRender();},1500);\n" +
-    "function show(n){cur=n;applyFb();if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
+    "function show(n){cur=n;applyFb();if(n==='space')setTimeout(fbRender,0);if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
     "  ['help','space','web','apps','aju','cfg'].forEach(function(k){\n" +
     "    document.getElementById('p-'+k).className='pg'+(k===n?' on':'');});\n" +
     "  if(n==='cfg'){cfgSv('');}if(n==='cfg'||n==='aju')refresh();}\n" +
@@ -6606,19 +6643,11 @@ final class ArMenuPage {
     "  return hb('prev','&#8249;')+'<span class=\"pgn\">'+(p+1)+'/'+np+'</span>'+hb('next','&#8250;')}\n" +
     "var FB=false;\n" +
     "function applyFb(){document.body.classList.toggle('fbm',FB&&cur==='space');}\n" +
-    "function fbb(c,ic,on,cl){return'<div class=\"fbb'+(cl?' '+cl:'')+(on?' on':'')+'\" data-c=\"'+c+'\">'+ic+'</div>'}\n" +
     "function fbRender(){\n" +
-    "  var f=document.getElementById('fbar');\n" +
-    "  if(!(FB&&cur==='space')){f.style.display='none';return}\n" +
-    "  var st=S.st||{},pg='',n=S.view==='store'?S.cat.length:S.lib.length,per=S.view==='store'?PERS:PER,p=S.view==='store'?S.cp:S.page,np=Math.max(1,Math.ceil(n/per));\n" +
-    "  if(S.view!=='choose'&&np>1)pg='<div class=\"fbp\">'+fbb('prev','&#8249;')+'<span>'+(p+1)+'/'+np+'</span>'+fbb('next','&#8250;')+'</div>';\n" +
-    "  f.style.display='flex';\n" +
-    "  f.innerHTML=fbb('fback',IC.back)+fbb('add',IC.dl,S.view!=='lib')+fbb('fav',IC.heart,S.fav,'fv')+fbb('trash',IC.trash,S.del)\n" +
-    "    +(st.active?fbb('exit',IC.out):'')+'<div class=\"fbs\"></div>'+pg+fbb('fclose',IC.xx);\n" +
+    "  if(!(FB&&cur==='space'))return;\n" +
+    "  var st=S.st||{},n=S.view==='store'?S.cat.length:S.lib.length,per=S.view==='store'?PERS:PER,p=S.view==='store'?S.cp:S.page,np=Math.max(1,Math.ceil(n/per));\n" +
+    "  try{A.act('fbs:'+JSON.stringify({v:S.view,del:!!S.del,fav:!!S.fav,act:!!st.active,p:p,np:np}))}catch(e){}\n" +
     "}\n" +
-    "document.getElementById('fbar').addEventListener('click',function(e){\n" +
-    "  var t=e.target;while(t&&t!==this&&!(t.getAttribute&&t.getAttribute('data-c')))t=t.parentNode;\n" +
-    "  if(t&&t.getAttribute&&t.getAttribute('data-c'))sCmd(t.getAttribute('data-c'));});\n" +
     "function sRender(){sRender0();fbRender();}\n" +
     "function sRender0(){\n" +
     "  var st=S.st||{},h=document.getElementById('sh'),b=document.getElementById('sb'),x='';\n" +
@@ -7780,6 +7809,55 @@ final class ArLoadPage {
     "var A=window.ArMenu;setInterval(function(){var s={};try{s=JSON.parse(A.state())}catch(e){}if(s.ld===2)document.body.className=\"fade\";},120);\n" +
     "</script>\n" +
     "</body></html>\n" +
+    "\n";
+}
+EOF
+cat > app/src/main/java/com/vr/launcher/ArFbarPage.java <<'EOF'
+package com.vr.launcher;
+
+/** Pagina HTML gerada (fbar.html). */
+final class ArFbarPage {
+  static final String HTML =
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Barra</title>\n" +
+    "<style>\n" +
+    "  /* Barra flutuante independente: fundo preto = transparente; so a pilula aparece. */\n" +
+    "  :root{color-scheme:dark}\n" +
+    "  html,body{height:100%;margin:0;background:#000;color:#fff;overflow:hidden;font-family:\"Exo 2\",system-ui,-apple-system,\"Segoe UI\",sans-serif;-webkit-user-select:none;user-select:none}\n" +
+    "  #bar{box-sizing:border-box;height:100%;display:flex;align-items:center;gap:4px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3)}\n" +
+    "  .b{width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;flex:none}\n" +
+    "  .b svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}\n" +
+    "  .b.on{background:#5eead4;color:#04201c}\n" +
+    "  .b.fv.on{background:transparent;color:#ff4d5e}\n" +
+    "  .b.fv.on svg{fill:#ff4d5e}\n" +
+    "  .b:active{background:#fff;color:#000}\n" +
+    "  .s{flex:1}\n" +
+    "  .p{display:flex;align-items:center;gap:2px;font-size:13px}\n" +
+    "</style></head><body>\n" +
+    "<div id=\"bar\"></div>\n" +
+    "<script>\n" +
+    "var A=window.ArMenu,O={v:'lib',del:false,fav:false,act:false,p:0,np:1};\n" +
+    "var IC={\n" +
+    " back:'<svg viewBox=\"0 0 24 24\"><path d=\"M15 5l-7 7 7 7\"/></svg>',\n" +
+    " dl:'<svg viewBox=\"0 0 24 24\"><path d=\"M12 4v11\"/><path d=\"M7.5 11l4.5 4.5 4.5-4.5\"/><path d=\"M5 19h14\"/></svg>',\n" +
+    " heart:'<svg viewBox=\"0 0 24 24\"><path d=\"M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z\"/></svg>',\n" +
+    " trash:'<svg viewBox=\"0 0 24 24\"><path d=\"M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3\"/></svg>',\n" +
+    " out:'<svg viewBox=\"0 0 24 24\"><path d=\"M9 4H5v16h4\"/><path d=\"M16 8l4 4-4 4\"/><path d=\"M20 12H9\"/></svg>',\n" +
+    " xx:'<svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>'};\n" +
+    "function b(c,ic,on,cl){return'<div class=\"b'+(cl?' '+cl:'')+(on?' on':'')+'\" data-c=\"'+c+'\">'+ic+'</div>'}\n" +
+    "function render(){\n" +
+    "  var pg=(O.v!=='choose'&&O.np>1)?'<div class=\"p\">'+b('prev','<svg viewBox=\"0 0 24 24\"><path d=\"M14 6l-6 6 6 6\"/></svg>')+'<span>'+(O.p+1)+'/'+O.np+'</span>'+b('next','<svg viewBox=\"0 0 24 24\"><path d=\"M10 6l6 6-6 6\"/></svg>')+'</div>':'';\n" +
+    "  document.getElementById('bar').innerHTML=b('fback',IC.back)+b('add',IC.dl,O.v!=='lib')+b('fav',IC.heart,O.fav,'fv')+b('trash',IC.trash,O.del)\n" +
+    "    +(O.act?b('exit',IC.out):'')+'<div class=\"s\"></div>'+pg+b('fclose',IC.xx);\n" +
+    "}\n" +
+    "function fbSet(o){O=o;render();}\n" +
+    "document.getElementById('bar').addEventListener('click',function(e){var t=e.target;\n" +
+    "  while(t&&t!==this&&!(t.getAttribute&&t.getAttribute('data-c')))t=t.parentNode;\n" +
+    "  if(t&&t.getAttribute&&t.getAttribute('data-c')){try{A.act('fbc:'+t.getAttribute('data-c'))}catch(x){}}});\n" +
+    "render();\n" +
+    "function ask(){try{A.act('fbq')}catch(e){}}\n" +
+    "ask();setInterval(function(){if(document.visibilityState!=='hidden')ask();},1500);\n" +
+    "document.addEventListener('visibilitychange',function(){if(document.visibilityState!=='hidden')ask();});\n" +
+    "</script></body></html>\n" +
     "\n";
 }
 EOF
