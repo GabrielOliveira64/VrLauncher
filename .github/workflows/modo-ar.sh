@@ -2,7 +2,7 @@
 # Modo AR (6DoF) do VR Launcher: tudo do 6DoF fica neste arquivo.
 # Para atualizar: envie um modo-ar.sh novo para o repositorio, substituindo este.
 set -e
-echo "modo-ar.sh: Fase 25 - configuracoes em cartoes que abrem seu conteudo (2026-12-02)"
+echo "modo-ar.sh: Fase 26 - IA na GPU por padrao, barra flutuante na aba Mundos (2026-12-02)"
 mkdir -p app/src/main/java/com/vr/launcher
 cat > /tmp/vr_orig_ui.js <<'JSEOF'
 var tabAju = mk2('tab', '<div class="tt">AJUSTES</div><div class="cfl"></div>'); tabAju.style.zIndex = 200;
@@ -3986,7 +3986,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
 
   private void drawRail(float dimV, boolean idle) {
     Win rw = railWin;
-    if (rw == null || menuReveal < 0.01f) return;
+    if (rw == null || menuReveal < 0.01f || railGone()) return;
     modelOf(rw);
     boolean hov = idle && hoverWin == rw;
     float rv = menuReveal * (RAIL_N + 2);
@@ -4567,7 +4567,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
     long nowR = SystemClock.uptimeMillis();
     for (int i = -1; i < wins.size(); i++) {
       Win w = i < 0 ? railWin : wins.get(i);
-      if (w == null || w.hidden || (w.rail && menuReveal < 0.05f) || w.lockUntil > nowR) continue;
+      if (w == null || w.hidden || (w.rail && (menuReveal < 0.05f || railGone())) || w.lockUntil > nowR) continue;
       if (!planeHit(w, o, d, pl)) continue;
       int reg;
       if (w.min) { regElem = 0; reg = Math.hypot(pl[0], pl[1]) <= BUB * 0.6f ? R_BUBBLE : R_NONE; }
@@ -4783,6 +4783,11 @@ final class ArRenderer implements GLSurfaceView.Renderer {
 
   /** Botao X da aba do menu: fecha so a aba, o trilho continua. */
   void closeTabNow() { closeTab(); }
+  void closeMenuNow() { hideMenu(); }
+
+  /** Barra flutuante ligada: na aba Mundos o trilho some e a barra (dentro da pagina) assume. */
+  volatile boolean fbarOn = false;
+  private boolean railGone() { return fbarOn && menuTab == 2 && tabWin != null && !tabWin.hidden; }
 
   private void hideMenu() {
     menuOpen = false;
@@ -4790,7 +4795,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
   }
 
   private float railS() { return railWin != null ? railWin.s : 1f; }
-  private float tabOffX() { return (RAIL_HALF + 0.035f) * railS() + HW * (tabWin != null ? tabWin.s : 0.85f); }
+  private float tabOffX() { if (railGone()) return 0f; return (RAIL_HALF + 0.035f) * railS() + HW * (tabWin != null ? tabWin.s : 0.85f); }
   private float tabOffY() { return -RAIL_H * railS() / 2f; }
 
   /** A aba do menu fica sempre ao lado direito do trilho. */
@@ -5680,6 +5685,8 @@ public class ArActivity extends Activity {
     new Thread(new Runnable() { @Override public void run() { loadVideoFile(); } }, "ar-loadvid").start();
     focusFixed = prefs.getBoolean("focusFixed", false);
     // IA da mao na GPU por padrao (a CPU chegou a 240 ms por quadro junto com o ARCore); cai para CPU se falhar
+    // a IA da mao na GPU e o padrao: migra uma unica vez a preferencia antiga (que podia ter ficado em CPU por um fallback)
+    if (!prefs.getBoolean("gpuDef26", false)) prefs.edit().putBoolean("gpu", true).putBoolean("gpuDef26", true).apply();
     tracker = new ArHand(getApplicationContext(), prefs.getBoolean("gpu", true));
     imu = new ArImu(getApplicationContext());
     overlay = new ArOverlay(this);
@@ -5697,6 +5704,7 @@ public class ArActivity extends Activity {
     renderer.roomDim = prefs.getInt("room", 0) / 100f;
     renderer.sharp = prefs.getInt("sharp", 40) / 100f;
     renderer.menuZoom = Math.max(1, Math.min(5, prefs.getInt("mz", 2)));
+    renderer.fbarOn = prefs.getBoolean("fbar", false);
     renderer.ipdMm = prefs.getInt("ipd", 64);
     renderer.sepMm = prefs.getInt("sep", 0);
     renderer.vOffMm = prefs.getInt("vsep", 0);
@@ -5893,7 +5901,8 @@ public class ArActivity extends Activity {
     if ("orig".equals(a)) { exitToOriginal(); return; }
     if ("center".equals(a)) { renderer.recenter(); return; }
     if ("closetab".equals(a)) { queueGl(new Runnable() { @Override public void run() { renderer.closeTabNow(); } }); return; }
-    if ("gpu".equals(a)) { tracker.toggleDelegate(); savePrefs(); return; }
+    if ("gpu".equals(a)) { tracker.toggleDelegate(); prefs.edit().putBoolean("gpu", tracker.wantsGpu()).apply(); savePrefs(); return; }
+    if ("closemenu".equals(a)) { queueGl(new Runnable() { @Override public void run() { renderer.closeMenuNow(); } }); return; }
     if ("hybrid".equals(a)) { renderer.toggleHybrid(); savePrefs(); return; }
     if ("stereo".equals(a)) {
       final boolean on = !renderer.stereo;
@@ -6051,7 +6060,7 @@ public class ArActivity extends Activity {
   String menuState() {
     return "{\"gpu\":" + tracker.wantsGpu() + ",\"hybrid\":" + renderer.hybridOn + ",\"stereo\":" + renderer.stereo
       + ",\"vol\":" + volumeNow() + ",\"bri\":" + brightnessNow() + ",\"room\":" + Math.round(renderer.roomDim * 100f)
-      + ",\"curved\":" + renderer.moreCurved + ",\"rot\":" + renderer.moreRot + ",\"rsz\":" + renderer.moreRsz + ",\"desktop\":" + ArPanel.desktop + ",\"bz\":" + ArPanel.zoomPct + ",\"ar\":" + renderer.aspectIdx
+      + ",\"curved\":" + renderer.moreCurved + ",\"fb\":" + renderer.fbarOn + ",\"rot\":" + renderer.moreRot + ",\"rsz\":" + renderer.moreRsz + ",\"desktop\":" + ArPanel.desktop + ",\"bz\":" + ArPanel.zoomPct + ",\"ar\":" + renderer.aspectIdx
       + ",\"lmode\":" + renderer.lensMode + ",\"ipd\":" + Math.round(renderer.eIpd()) + ",\"sep\":" + Math.round(renderer.eSep()) + ",\"vsep\":" + Math.round(renderer.eVoff()) + ",\"lsize\":" + Math.round(renderer.eSize()) + ",\"ldist\":" + Math.round(renderer.eDist()) + ",\"lfov\":" + Math.round(renderer.eFov()) + ",\"sharp\":" + Math.round(renderer.sharp * 100f)
       + ",\"fav\":" + renderer.moreFav + ",\"ld\":" + renderer.loadMode + ",\"mz\":" + renderer.menuZoom + ",\"hm\":" + renderer.helloMode + ",\"ht\":" + q(renderer.helloText) + ",\"hb\":" + q(renderer.helloBuf)
       + ",\"zoom\":" + renderer.zoom + ",\"pOn\":" + Math.round(renderer.pinchOn * 100f) + ",\"pOff\":" + Math.round(renderer.pinchOff * 100f) + "}";
@@ -6106,6 +6115,7 @@ public class ArActivity extends Activity {
       if ("lsize".equals(k)) { v = Math.max(60, Math.min(120, v)); renderer.sizePct = v; prefs.edit().putInt("lsize", v).apply(); return; }
       if ("ldist".equals(k)) { v = Math.max(0, Math.min(200, v)); renderer.distPct = v; prefs.edit().putInt("ldist2", v).apply(); return; }
       if ("lfov".equals(k)) { v = Math.max(60, Math.min(120, v)); renderer.fovDeg = v; prefs.edit().putInt("lfov", v).apply(); return; }
+      if ("fbar".equals(k)) { renderer.fbarOn = v != 0; prefs.edit().putBoolean("fbar", v != 0).apply(); return; }
       if ("mzoom".equals(k)) { int z = Math.max(1, Math.min(5, v)); renderer.menuZoom = z; prefs.edit().putInt("mz", z).apply(); return; }
       if ("lmode".equals(k)) { v = v == 0 ? 0 : 1; renderer.lensMode = v; prefs.edit().putInt("lmode", v).apply(); return; }
       if ("sharp".equals(k)) { v = Math.max(0, Math.min(100, v)); renderer.sharp = v / 100f; prefs.edit().putInt("sharp", v).apply(); return; }
@@ -6197,7 +6207,7 @@ public class ArActivity extends Activity {
 
   private void savePrefs() {
     try {
-      prefs.edit().putBoolean("focusFixed", focusFixed).putBoolean("gpu", tracker.wantsGpu())
+      prefs.edit().putBoolean("focusFixed", focusFixed)
         .putInt("view3", renderer.viewMode).putBoolean("hybrid", renderer.hybridOn).putBoolean("stereo", renderer.stereo).apply();
     } catch (Throwable t) { }
   }
@@ -6367,6 +6377,17 @@ final class ArMenuPage {
     ".sv{display:none}\n" +
     ".sv.on{display:block}\n" +
     ".sv>.hd{padding:0 46px 9px 0;margin:0 0 12px;border-bottom:1px solid;border-image:linear-gradient(90deg,rgba(255,255,255,.38),rgba(255,255,255,.12) 55%,rgba(255,255,255,0)) 1}\n" +
+    "#fbar{display:none;position:absolute;left:12px;right:12px;top:8px;height:50px;border-radius:25px;padding:0 8px;align-items:center;gap:4px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);z-index:8}\n" +
+    ".fbb{width:38px;height:38px;border-radius:19px;display:flex;align-items:center;justify-content:center;flex:none}\n" +
+    ".fbb svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}\n" +
+    ".fbb.on{background:#5eead4;color:#04201c}\n" +
+    ".fbb.fv.on{background:transparent;color:#ff4d5e}\n" +
+    ".fbb.fv.on svg{fill:#ff4d5e}\n" +
+    ".fbb:active{background:#fff;color:#000}\n" +
+    ".fbs{flex:1}\n" +
+    ".fbp{display:flex;align-items:center;gap:2px;font-size:13px}\n" +
+    "body.fbm #p-space{padding-top:72px}\n" +
+    "body.fbm #sh,body.fbm #xb{display:none}\n" +
     "#xb{position:absolute;right:12px;top:10px;width:34px;height:34px;border-radius:17px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;z-index:9}\n" +
     "#xb svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}\n" +
     "#xb:active{background:#fff;color:#000}\n" +
@@ -6397,6 +6418,7 @@ final class ArMenuPage {
     "</style></head>\n" +
     "<body><div id=\"app\">\n" +
     "<div id=\"main\">\n" +
+    "  <div id=\"fbar\"></div>\n" +
     "  <div id=\"xb\" data-x=\"1\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></div>\n" +
     "  <div class=\"pg\" id=\"p-help\"><div class=\"hd\"><div class=\"back\" data-go=\"cfg\">&lsaquo; Voltar</div><h1>AJUDA</h1></div><div class=\"hl\">\n" +
     "    <div class=\"hi\"><b>Pin&ccedil;a</b> (polegar + indicador) &mdash; toca e clica</div>\n" +
@@ -6414,7 +6436,7 @@ final class ArMenuPage {
     "  <div class=\"pg\" id=\"p-aju\"><h1>AJUSTES</h1><div class=\"vs\"><div class=\"vc\"><div class=\"cv\" data-v=\"vol\"></div><div class=\"sl v\" data-k=\"vol\" data-min=\"0\" data-max=\"100\"><div class=\"fl\"></div><svg viewBox=\"0 0 24 24\"><path d=\"M4 9h4l5-4v14l-5-4H4z\"/><path d=\"M16.5 9a4 4 0 0 1 0 6\"/><path d=\"M19 6.5a8 8 0 0 1 0 11\"/></svg></div><div class=\"nm2\">VOLUME</div></div><div class=\"vc\"><div class=\"cv\" data-v=\"bri\"></div><div class=\"sl v\" data-k=\"bri\" data-min=\"2\" data-max=\"100\"><div class=\"fl\"></div><svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1\"/></svg></div><div class=\"nm2\">BRILHO</div></div><div class=\"vc\"><div class=\"cv\" data-v=\"room\"></div><div class=\"sl v\" data-k=\"room\" data-min=\"0\" data-max=\"100\"><div class=\"fl\"></div><svg viewBox=\"0 0 24 24\"><path d=\"M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z\"/></svg></div><div class=\"nm2\">QUARTO</div></div></div></div>\n" +
     "  <div class=\"pg\" id=\"p-cfg\"><h1 id=\"cfgh\">CONFIGURA&Ccedil;&Otilde;ES</h1>\n" +
     "    <div id=\"cgrid\"><div class=\"tile wide\" data-sv=\"per\"><svg class=\"ti\" viewBox=\"0 0 24 24\"><path d=\"M4 7h10M18 7h2M4 17h2M10 17h10\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"8\" cy=\"17\" r=\"2\"/></svg><svg class=\"tc\" viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg><b>Personalizar</b><span id=\"ts-per\">10 op&ccedil;&otilde;es</span></div><div class=\"tile\" data-sv=\"int\"><svg class=\"ti\" viewBox=\"0 0 24 24\"><path d=\"M9 11V5.5a1.5 1.5 0 0 1 3 0V11\"/><path d=\"M12 10.5a1.5 1.5 0 0 1 3 0V12\"/><path d=\"M15 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L4.5 14a1.5 1.5 0 0 1 2.5-1.6L9 14.5\"/></svg><svg class=\"tc\" viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg><b>Intera&ccedil;&atilde;o</b><span id=\"ts-int\">Pin&ccedil;a</span></div><div class=\"tile\" data-sv=\"ia\"><svg class=\"ti\" viewBox=\"0 0 24 24\"><rect x=\"7\" y=\"7\" width=\"10\" height=\"10\" rx=\"2\"/><path d=\"M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3\"/></svg><svg class=\"tc\" viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg><b>IA</b><span id=\"ts-ia\">GPU</span></div><div class=\"tile\" data-sv=\"st\"><svg class=\"ti\" viewBox=\"0 0 24 24\"><path d=\"M3 9.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-4l-2-2.5h-2L9 16.5H5a2 2 0 0 1-2-2z\"/></svg><svg class=\"tc\" viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg><b>Est&eacute;reo VR</b><span id=\"ts-st\">Ativado</span></div><div class=\"tile\" data-go=\"help\"><svg class=\"ti\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9.6 9.5a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.2 1-1.2 1.8\"/><path d=\"M12 17h.01\"/></svg><svg class=\"tc\" viewBox=\"0 0 24 24\"><path d=\"M9 6l6 6-6 6\"/></svg><b>Ajuda e gestos</b><span id=\"ts-hp\">Como usar a m&atilde;o</span></div></div>\n" +
-    "    <div class=\"sv\" id=\"sv-per\"><div class=\"hd\"><div class=\"back\" data-cb=\"1\">&lsaquo; Voltar</div><h1>PERSONALIZAR</h1></div><div class=\"card\"><div class=\"it\" id=\"it-z\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Zoom da interface</b><span>Dist&acirc;ncia das janelas: quanto maior, mais longe.</span></div><div class=\"pill\"><span id=\"pl-z\">1x</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" id=\"zseg\" style=\"padding:4px 0\"><div class=\"sb\" data-z=\"1\">1x</div><div class=\"sb\" data-z=\"2\">2x</div><div class=\"sb\" data-z=\"3\">3x</div><div class=\"sb\" data-z=\"4\">4x</div><div class=\"sb\" data-z=\"5\">5x</div></div></div></div><div class=\"it\" id=\"it-m\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Zoom do menu</b><span>Tamanho do menu quando ele abre (2x = padr&atilde;o).</span></div><div class=\"pill\"><span id=\"pl-m\">2x</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" id=\"mseg\" style=\"padding:4px 0\"><div class=\"sb\" data-m=\"1\">1x</div><div class=\"sb\" data-m=\"2\">2x</div><div class=\"sb\" data-m=\"3\">3x</div><div class=\"sb\" data-m=\"4\">4x</div><div class=\"sb\" data-m=\"5\">5x</div></div></div></div><div class=\"it\" id=\"it-ba\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Barra de abas</b></div><div class=\"pill\"><span id=\"pl-ba\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-em\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de mundos</b></div><div class=\"pill\"><span id=\"pl-em\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-ew\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de web</b></div><div class=\"pill\"><span id=\"pl-ew\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-ea\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de apps</b></div><div class=\"pill\"><span id=\"pl-ea\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-es\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de menu</b></div><div class=\"pill\"><span id=\"pl-es\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-eh\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de m&atilde;os</b></div><div class=\"pill\"><span id=\"pl-eh\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-av\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Assistente de voz</b></div><div class=\"pill\"><span id=\"pl-av\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-rc\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Restaurar conte&uacute;dos abertos</b></div><div class=\"pill\"><span id=\"pl-rc\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div></div></div>\n" +
+    "    <div class=\"sv\" id=\"sv-per\"><div class=\"hd\"><div class=\"back\" data-cb=\"1\">&lsaquo; Voltar</div><h1>PERSONALIZAR</h1></div><div class=\"card\"><div class=\"it\" id=\"it-z\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Zoom da interface</b><span>Dist&acirc;ncia das janelas: quanto maior, mais longe.</span></div><div class=\"pill\"><span id=\"pl-z\">1x</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" id=\"zseg\" style=\"padding:4px 0\"><div class=\"sb\" data-z=\"1\">1x</div><div class=\"sb\" data-z=\"2\">2x</div><div class=\"sb\" data-z=\"3\">3x</div><div class=\"sb\" data-z=\"4\">4x</div><div class=\"sb\" data-z=\"5\">5x</div></div></div></div><div class=\"it\" id=\"it-m\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Zoom do menu</b><span>Tamanho do menu quando ele abre (2x = padr&atilde;o).</span></div><div class=\"pill\"><span id=\"pl-m\">2x</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" id=\"mseg\" style=\"padding:4px 0\"><div class=\"sb\" data-m=\"1\">1x</div><div class=\"sb\" data-m=\"2\">2x</div><div class=\"sb\" data-m=\"3\">3x</div><div class=\"sb\" data-m=\"4\">4x</div><div class=\"sb\" data-m=\"5\">5x</div></div></div></div><div class=\"it\" id=\"it-ba\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Barra de abas</b></div><div class=\"pill\"><span id=\"pl-ba\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" style=\"padding:4px 0\"><div class=\"sb\" data-fb=\"0\">Padr&atilde;o</div><div class=\"sb\" data-fb=\"1\">Barra flutuante</div></div><div class=\"note\">A barra flutuante aparece acima do conte&uacute;do e esconde o trilho. Por enquanto vale para a aba Mundos.</div></div></div><div class=\"it\" id=\"it-em\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de mundos</b></div><div class=\"pill\"><span id=\"pl-em\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-ew\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de web</b></div><div class=\"pill\"><span id=\"pl-ew\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-ea\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de apps</b></div><div class=\"pill\"><span id=\"pl-ea\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-es\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de menu</b></div><div class=\"pill\"><span id=\"pl-es\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-eh\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de m&atilde;os</b></div><div class=\"pill\"><span id=\"pl-eh\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-av\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Assistente de voz</b></div><div class=\"pill\"><span id=\"pl-av\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-rc\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Restaurar conte&uacute;dos abertos</b></div><div class=\"pill\"><span id=\"pl-rc\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div></div></div>\n" +
     "    <div class=\"sv\" id=\"sv-int\"><div class=\"hd\"><div class=\"back\" data-cb=\"1\">&lsaquo; Voltar</div><h1>INTERA&Ccedil;&Atilde;O</h1></div><div class=\"card\"><div class=\"chs\"><div class=\"ch sel\" data-c=\"0\" id=\"ch0\">Pin&ccedil;a</div><div class=\"ch\" data-c=\"1\" id=\"ch1\">Empurrar <small>em breve</small></div></div><div id=\"pset\"><div class=\"row\"><div class=\"t\"><b>Fechar a pin&ccedil;a</b><span>Dist&acirc;ncia dos dedos para clicar.</span></div><div class=\"sl\" data-k=\"pOn\" data-min=\"6\" data-max=\"30\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"pOn\"></div></div><div class=\"row\"><div class=\"t\"><b>Soltar a pin&ccedil;a</b><span>Dist&acirc;ncia dos dedos para soltar.</span></div><div class=\"sl\" data-k=\"pOff\" data-min=\"10\" data-max=\"50\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"pOff\"></div></div></div></div></div>\n" +
     "    <div class=\"sv\" id=\"sv-ia\"><div class=\"hd\"><div class=\"back\" data-cb=\"1\">&lsaquo; Voltar</div><h1>IA</h1></div><div class=\"card\"><div class=\"it\"><div class=\"row\" data-act=\"gpu\"><div class=\"t\"><b>IA da m&atilde;o na GPU</b><span>Mais r&aacute;pido. Se travar, use a CPU.</span></div><div class=\"sw\" id=\"swg\"><i></i></div></div></div><div class=\"it\"><div class=\"row\" data-act=\"hybrid\"><div class=\"t\"><b>Modo h&iacute;brido</b><span>Usa o girosc&oacute;pio quando o ARCore perde o rastreio.</span></div><div class=\"sw\" id=\"swh\"><i></i></div></div></div></div></div>\n" +
     "    <div class=\"sv\" id=\"sv-st\"><div class=\"hd\"><div class=\"back\" data-cb=\"1\">&lsaquo; Voltar</div><h1>EST&Eacute;REO VR</h1></div><div class=\"card\"><div class=\"it\"><div class=\"row\" data-act=\"stereo\"><div class=\"t\"><b>Modo VR (VR Box)</b><span>Divide a tela em duas, uma imagem para cada olho.</span></div><div class=\"sw\" id=\"sws\"><i></i></div></div></div><div class=\"it\" id=\"it-len\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Configura&ccedil;&atilde;o de lente</b><span>Dist&acirc;ncia entre olhos, separa&ccedil;&atilde;o, tamanho e distor&ccedil;&atilde;o.</span></div><svg class=\"cvx\" viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div><div class=\"exp\"><div class=\"row\"><div class=\"t\"><b>Modo de lente</b><span id=\"lms\">Cardboard: valores prontos para o VR Box.</span></div><div class=\"seg\"><div class=\"sb\" data-lm=\"0\">Cardboard</div><div class=\"sb\" data-lm=\"1\">Personalizado</div></div></div><div class=\"row lc\"><div class=\"t\"><b>Campo de vis&atilde;o</b><span>Em graus. Maior = imagem mais ampla, menos zoom.</span></div><div class=\"sl\" data-k=\"lfov\" data-min=\"60\" data-max=\"120\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"lfov\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Dist&acirc;ncia entre os olhos (IPD)</b><span>Em mm. Padr&atilde;o 64.</span></div><div class=\"sl\" data-k=\"ipd\" data-min=\"50\" data-max=\"75\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"ipd\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Separa&ccedil;&atilde;o das imagens</b><span>Em mm. Positivo afasta, negativo aproxima.</span></div><div class=\"sl\" data-k=\"sep\" data-min=\"-20\" data-max=\"20\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"sep\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Altura das imagens</b><span>Em mm. Positivo sobe a imagem.</span></div><div class=\"sl\" data-k=\"vsep\" data-min=\"-15\" data-max=\"15\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"vsep\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Tamanho da imagem</b><span>Em %. Reduz ou amplia cada olho.</span></div><div class=\"sl\" data-k=\"lsize\" data-min=\"60\" data-max=\"120\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"lsize\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Corre&ccedil;&atilde;o de distor&ccedil;&atilde;o</b><span>100% = Cardboard. Compensa o efeito da lente.</span></div><div class=\"sl\" data-k=\"ldist\" data-min=\"0\" data-max=\"200\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"ldist\"></div></div><div class=\"row\"><div class=\"t\"><b>Nitidez do mundo</b><span>Agu\u00e7a imagens e v\u00eddeos 360 (sempre ajust\u00e1vel).</span></div><div class=\"sl\" data-k=\"sharp\" data-min=\"0\" data-max=\"100\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"sharp\"></div></div><div class=\"row lc\" data-act=\"set:lreset:0\"><div class=\"t\"><b>Restaurar padr&otilde;es</b><span>Valores do modo personalizado (vale s&oacute; no modo Est&eacute;reo).</span></div><div class=\"chev\">&#8634;</div></div></div></div></div></div>\n" +
@@ -6484,7 +6506,7 @@ final class ArMenuPage {
     "  if(k==='edit')ovShow('menu');else if(k==='close')ovShow('');else if(k==='ebk')ovShow('menu');\n" +
     "  else if(k==='prev'){WP=(WP+np-1)%np;webRender();}else if(k==='next'){WP=(WP+1)%np;webRender();}});\n" +
     "setInterval(function(){if(cur==='web'&&!EV&&loadSites(false))webRender();},1500);\n" +
-    "function show(n){cur=n;if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
+    "function show(n){cur=n;applyFb();if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
     "  ['help','space','web','apps','aju','cfg'].forEach(function(k){\n" +
     "    document.getElementById('p-'+k).className='pg'+(k===n?' on':'');});\n" +
     "  if(n==='cfg'){cfgSv('');}if(n==='cfg'||n==='aju')refresh();}\n" +
@@ -6496,6 +6518,9 @@ final class ArMenuPage {
     "  if(typeof s.zoom==='number')setZoomUi(s.zoom);\n" +
     "  if(typeof s.mz==='number')setMz(s.mz);\n" +
     "  if(typeof s.lmode==='number')setLm(s.lmode);\n" +
+    "  FB=!!s.fb;applyFb();\n" +
+    "  document.querySelectorAll('[data-fb]').forEach(function(b){b.className='sb'+((b.getAttribute('data-fb')==='1')===FB?' on':'');});\n" +
+    "  var pb=document.getElementById('pl-ba');if(pb)pb.textContent=FB?'Flutuante':'Padr\\u00e3o';\n" +
     "  function ts(i,t){var e=document.getElementById('ts-'+i);if(e)e.textContent=t;}\n" +
     "  ts('ia',(s.gpu?'GPU':'CPU')+(s.hybrid?' \\u00b7 H\\u00edbrido':''));\n" +
     "  ts('st',s.stereo?'Ativado':'Desativado');\n" +
@@ -6544,6 +6569,7 @@ final class ArMenuPage {
     "document.querySelectorAll('[data-tg]').forEach(function(r){r.onclick=function(){var it=r.parentNode,open=!it.classList.contains('open');\n" +
     "  if(it.parentNode.classList.contains('card')&&it.id!=='it-len'){it.parentNode.querySelectorAll('.it.open').forEach(function(o){if(o!==it)o.classList.remove('open');});}\n" +
     "  it.classList.toggle('open',open);if(open)setTimeout(refresh,0);};});\n" +
+    "document.querySelectorAll('[data-fb]').forEach(function(b){b.onclick=function(){var v=b.getAttribute('data-fb');act('set:fbar:'+v);FB=v==='1';refresh();};});\n" +
     "document.getElementById('xb').onclick=function(){act('closetab');};\n" +
     "document.querySelectorAll('[data-go]').forEach(function(e){e.onclick=function(){show(e.getAttribute('data-go'));};});\n" +
     "document.querySelectorAll('[data-act]').forEach(function(e){e.onclick=function(){\n" +
@@ -6565,6 +6591,9 @@ final class ArMenuPage {
     " fwd:'<svg viewBox=\"0 0 24 24\"><path d=\"M13 6l7 6-7 6z\"/><path d=\"M4 6l7 6-7 6z\"/></svg>',\n" +
     " vol:'<svg viewBox=\"0 0 24 24\"><path d=\"M4 9h4l5-4v14l-5-4H4z\"/><path d=\"M16.5 9a4 4 0 0 1 0 6\"/><path d=\"M19 6.5a8 8 0 0 1 0 11\"/></svg>',\n" +
     " mute:'<svg viewBox=\"0 0 24 24\"><path d=\"M4 9h4l5-4v14l-5-4H4z\"/><path d=\"M17 9.5l4.5 5M21.5 9.5l-4.5 5\"/></svg>',\n" +
+    " dl:'<svg viewBox=\"0 0 24 24\"><path d=\"M12 4v11\"/><path d=\"M7.5 11l4.5 4.5 4.5-4.5\"/><path d=\"M5 19h14\"/></svg>',\n" +
+    " heart:'<svg viewBox=\"0 0 24 24\"><path d=\"M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z\"/></svg>',\n" +
+    " xx:'<svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>',\n" +
     " loop:'<svg viewBox=\"0 0 24 24\"><path d=\"M17 3l3 3-3 3\"/><path d=\"M4 12V9a3 3 0 0 1 3-3h13\"/><path d=\"M7 21l-3-3 3-3\"/><path d=\"M20 12v3a3 3 0 0 1-3 3H4\"/></svg>'\n" +
     "};\n" +
     "var S={view:'lib',page:0,sel:null,del:false,lib:[],cat:[],cp:0,st:{},libVer:-1,catVer:-1,msgSeq:-1,sig:'',tt:0};\n" +
@@ -6575,7 +6604,23 @@ final class ArMenuPage {
     "function hb(c,html,on){return'<div class=\"hb'+(on?' on':'')+'\" data-c=\"'+c+'\">'+html+'</div>'}\n" +
     "function pager(n,p,per){var np=Math.max(1,Math.ceil(n/per));if(np<2)return'';\n" +
     "  return hb('prev','&#8249;')+'<span class=\"pgn\">'+(p+1)+'/'+np+'</span>'+hb('next','&#8250;')}\n" +
-    "function sRender(){\n" +
+    "var FB=false;\n" +
+    "function applyFb(){document.body.classList.toggle('fbm',FB&&cur==='space');}\n" +
+    "function fbb(c,ic,on,cl){return'<div class=\"fbb'+(cl?' '+cl:'')+(on?' on':'')+'\" data-c=\"'+c+'\">'+ic+'</div>'}\n" +
+    "function fbRender(){\n" +
+    "  var f=document.getElementById('fbar');\n" +
+    "  if(!(FB&&cur==='space')){f.style.display='none';return}\n" +
+    "  var st=S.st||{},pg='',n=S.view==='store'?S.cat.length:S.lib.length,per=S.view==='store'?PERS:PER,p=S.view==='store'?S.cp:S.page,np=Math.max(1,Math.ceil(n/per));\n" +
+    "  if(S.view!=='choose'&&np>1)pg='<div class=\"fbp\">'+fbb('prev','&#8249;')+'<span>'+(p+1)+'/'+np+'</span>'+fbb('next','&#8250;')+'</div>';\n" +
+    "  f.style.display='flex';\n" +
+    "  f.innerHTML=fbb('fback',IC.back)+fbb('add',IC.dl,S.view!=='lib')+fbb('fav',IC.heart,S.fav,'fv')+fbb('trash',IC.trash,S.del)\n" +
+    "    +(st.active?fbb('exit',IC.out):'')+'<div class=\"fbs\"></div>'+pg+fbb('fclose',IC.xx);\n" +
+    "}\n" +
+    "document.getElementById('fbar').addEventListener('click',function(e){\n" +
+    "  var t=e.target;while(t&&t!==this&&!(t.getAttribute&&t.getAttribute('data-c')))t=t.parentNode;\n" +
+    "  if(t&&t.getAttribute&&t.getAttribute('data-c'))sCmd(t.getAttribute('data-c'));});\n" +
+    "function sRender(){sRender0();fbRender();}\n" +
+    "function sRender0(){\n" +
     "  var st=S.st||{},h=document.getElementById('sh'),b=document.getElementById('sb'),x='';\n" +
     "  if(S.view==='choose'){\n" +
     "    h.innerHTML=hb('back',IC.back+'<span>Voltar</span>')+'<h1 style=\"margin-left:10px\">IMPORTAR</h1>';\n" +
@@ -6602,12 +6647,12 @@ final class ArMenuPage {
     "  var n2=S.lib.length;if(!n2)S.del=false;var np2=Math.max(1,Math.ceil(n2/PER));if(S.page>=np2)S.page=np2-1;\n" +
     "  h.innerHTML='<h1>MUNDOS'+(st.active&&st.video?' <small style=\"opacity:.55;letter-spacing:0;font-size:11px;margin-left:8px\">pin&ccedil;a 1 s no v&iacute;deo = controles</small>':'')+'</h1>'+pager(n2,S.page,PER)\n" +
     "    +(st.active?hb('exit',IC.out+'<span>Sair</span>'):(n2?hb('trash',IC.trash,S.del):''));\n" +
-    "  var cells=(S.del&&n2)?'':'<div class=\"tl\" data-c=\"add\">'+IC.plus+'<span>Importar</span></div>';\n" +
+    "  var cells=((S.del&&n2)||FB)?'':'<div class=\"tl\" data-c=\"add\">'+IC.plus+'<span>Importar</span></div>';\n" +
     "  cells+=S.lib.slice(S.page*PER,S.page*PER+PER).map(function(it){\n" +
     "    var c='<div class=\"tl'+(it.id===st.active?' on':'')+(S.del?' rm':'')+'\" data-c=\"sel:'+it.id+'\" style=\"background-image:url(/spatial/'+it.id+'_t.jpg)\"><div class=\"nm\">'+(it.type==='video'?'&#9654; ':'')+esc(it.name)+'</div>';\n" +
     "    if(S.sel===it.id&&S.del)c+='<div class=\"cf\"><span>Deletar item?</span><div class=\"bs\"><div class=\"cb\" data-c=\"yes\">Sim</div><div class=\"cb\" data-c=\"no\">N&atilde;o</div></div></div>';\n" +
     "    return c+'</div>'}).join('');\n" +
-    "  b.innerHTML='<div class=\"sgrid\">'+cells+'</div>';\n" +
+    "  b.innerHTML=(FB&&!n2)?'<div class=\"smsg\">Nenhum mundo ainda. Toque em baixar para importar.</div>':'<div class=\"sgrid\">'+cells+'</div>';\n" +
     "}\n" +
     "function sCmd(c){\n" +
     "  var st=S.st||{};\n" +
@@ -6615,6 +6660,9 @@ final class ArMenuPage {
     "    if(S.view==='store'){var np=Math.max(1,Math.ceil(S.cat.length/PERS));S.cp=(S.cp+d+np)%np}\n" +
     "    else{var np2=Math.max(1,Math.ceil(S.lib.length/PER));S.page=(S.page+d+np2)%np2;S.sel=null}\n" +
     "    sRender();return}\n" +
+    "  if(c==='fback'){if(S.view!=='lib')sCmd('back');else act('closetab');return}\n" +
+    "  if(c==='fclose'){act('closemenu');return}\n" +
+    "  if(c==='fav'){S.fav=!S.fav;fbRender();return}\n" +
     "  if(c==='trash'){S.del=!S.del;S.sel=null;sRender();return}\n" +
     "  if(c==='add'){S.view='choose';sRender();return}\n" +
     "  if(c==='back'){S.view=S.view==='store'?'choose':'lib';sRender();return}\n" +
@@ -6637,6 +6685,7 @@ final class ArMenuPage {
     "function toast(m){var d=document.getElementById('toast');d.textContent=m;d.style.display='block';clearTimeout(S.tt);S.tt=setTimeout(function(){d.style.display='none'},3200)}\n" +
     "function sTick(){\n" +
     "  if(cur!=='space')return;\n" +
+    "  try{var m0=JSON.parse(A.state());if(!!m0.fb!==FB){FB=!!m0.fb;applyFb();S.sig='';}}catch(e){}\n" +
     "  var s={};try{s=JSON.parse(A.spState())}catch(e){return}\n" +
     "  var old=S.st||{};S.st=s;\n" +
     "  var re=false;\n" +
