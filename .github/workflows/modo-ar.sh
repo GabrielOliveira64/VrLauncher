@@ -2,7 +2,7 @@
 # Modo AR (6DoF) do VR Launcher: tudo do 6DoF fica neste arquivo.
 # Para atualizar: envie um modo-ar.sh novo para o repositorio, substituindo este.
 set -e
-echo "modo-ar.sh: Fase 28 - barra flutuante sem esticar e sem barra de mover (2026-12-02)"
+echo "modo-ar.sh: Fase 29 - barra flutuante em todas as abas (2026-12-02)"
 mkdir -p app/src/main/java/com/vr/launcher
 cat > /tmp/vr_orig_ui.js <<'JSEOF'
 var tabAju = mk2('tab', '<div class="tt">AJUSTES</div><div class="cfl"></div>'); tabAju.style.zIndex = 200;
@@ -4835,10 +4835,10 @@ final class ArRenderer implements GLSurfaceView.Renderer {
   void fbarCmd(String c) {
     Win t = tabWin;
     if (t == null || t.panel == null) return;
-    if (c.equals("fback") || c.equals("add") || c.equals("fav") || c.equals("trash") || c.equals("exit") || c.equals("prev") || c.equals("next") || c.equals("fclose"))
+    if (c.equals("fback") || c.equals("add") || c.equals("fav") || c.equals("trash") || c.equals("exit") || c.equals("prev") || c.equals("next") || c.equals("fclose") || c.equals("weblist") || c.equals("webedit") || c.equals("webdel"))
       t.panel.eval("sCmd('" + c + "')");
   }
-  private boolean railGone() { return fbarOn && menuTab == 2 && tabWin != null && !tabWin.hidden; }
+  private boolean railGone() { return fbarOn && menuTab >= 2 && menuTab <= 6 && tabWin != null && !tabWin.hidden; }
 
   private void hideMenu() {
     menuOpen = false;
@@ -6432,7 +6432,7 @@ final class ArMenuPage {
     ".sv{display:none}\n" +
     ".sv.on{display:block}\n" +
     ".sv>.hd{padding:0 46px 9px 0;margin:0 0 12px;border-bottom:1px solid;border-image:linear-gradient(90deg,rgba(255,255,255,.38),rgba(255,255,255,.12) 55%,rgba(255,255,255,0)) 1}\n" +
-    "body.fbm #sh,body.fbm #xb{display:none}\n" +
+    "body.fbm #sh,body.fbm #xb,body.fbm #wh,body.fbm #woh,body.fbm .back{display:none}\n" +
     "#xb{position:absolute;right:12px;top:10px;width:34px;height:34px;border-radius:17px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;z-index:9}\n" +
     "#xb svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}\n" +
     "#xb:active{background:#fff;color:#000}\n" +
@@ -6504,6 +6504,7 @@ final class ArMenuPage {
     "function saveSites(){SRAW=JSON.stringify(SITES);act('sites:'+SRAW);}\n" +
     "function hasSite(u){var h=hostOf(u).replace(/^www\\./,'');return SITES.some(function(x){return hostOf(x.u).replace(/^www\\./,'')===h});}\n" +
     "function webRender(){\n" +
+    "  fbRender();\n" +
     "  var np=Math.max(1,Math.ceil(SITES.length/WPER));if(WP>=np)WP=np-1;\n" +
     "  var h=document.getElementById('wh');\n" +
     "  h.innerHTML='<h1>WEB</h1>'+hb('edit',ICE.pen+'<span>Editar</span>')+'<div style=\"flex:1\"></div>'+(np>1?hb('prev','&#8249;')+'<span class=\"pgn\">'+(WP+1)+'/'+np+'</span>'+hb('next','&#8250;'):'');\n" +
@@ -6513,7 +6514,7 @@ final class ArMenuPage {
     "    d.onclick=function(){act('open:'+st.u);};\n" +
     "    var ri=Math.floor(i/4),rows=g.children;while(rows.length<=ri){var r=document.createElement('div');r.className='hr'+(rows.length%2?' od':'');g.appendChild(r);}rows[ri].appendChild(d);});\n" +
     "}\n" +
-    "function ovShow(v){EV=v;var o=document.getElementById('wov');o.className='ov'+(v?' on':'');if(v)ovRender();else{act('kb:off');webRender();}}\n" +
+    "function ovShow(v){EV=v;fbRender();var o=document.getElementById('wov');o.className='ov'+(v?' on':'');if(v)ovRender();else{act('kb:off');webRender();}}\n" +
     "function ovRender(){var h=document.getElementById('woh'),b=document.getElementById('wob');\n" +
     "  var back=hb(EV==='menu'?'close':'ebk',IC.back+'<span>Voltar</span>');\n" +
     "  if(EV==='menu'){h.innerHTML=back+'<h1 style=\"margin-left:10px\">EDITAR</h1>';\n" +
@@ -6525,7 +6526,9 @@ final class ArMenuPage {
     "    CAT.forEach(function(c){var r=document.createElement('div');r.className='sr';r.appendChild(favEl(c[1],c[0]));\n" +
     "      var t=document.createElement('div');t.className='t';t.innerHTML='<b>'+esc(c[0])+'</b><span>'+esc(c[2])+'</span>';r.appendChild(t);\n" +
     "      var bt=document.createElement('div');var has=hasSite(c[1]);bt.className='bt2'+(has?' dn':'');bt.innerHTML=has?ICE.chk:IC.plus;\n" +
-    "      bt.onclick=function(){if(hasSite(c[1]))return;SITES.push({n:c[0],u:c[1]});saveSites();bt.className='bt2 dn';bt.innerHTML=ICE.chk;};\n" +
+    "      r.style.cursor='pointer';r.onclick=function(){var h=hasSite(c[1]);\n" +
+    "        if(h){var hh=hostOf(c[1]).replace(/^www\\./,'');SITES=SITES.filter(function(x){return hostOf(x.u).replace(/^www\\./,'')!==hh});}\n" +
+    "        else SITES.push({n:c[0],u:c[1]});saveSites();h=!h;bt.className='bt2'+(h?' dn':'');bt.innerHTML=h?ICE.chk:IC.plus;};\n" +
     "      r.appendChild(bt);b.appendChild(r);});return;}\n" +
     "  if(EV==='man'){h.innerHTML=back+'<h1 style=\"margin-left:10px\">ADICIONAR SITE</h1>';\n" +
     "    b.innerHTML='<input id=\"murl\" class=\"mi2\" type=\"text\" inputmode=\"none\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"endere&ccedil;o do site, ex.: g1.globo.com\">'\n" +
@@ -6550,7 +6553,7 @@ final class ArMenuPage {
     "  if(k==='edit')ovShow('menu');else if(k==='close')ovShow('');else if(k==='ebk')ovShow('menu');\n" +
     "  else if(k==='prev'){WP=(WP+np-1)%np;webRender();}else if(k==='next'){WP=(WP+1)%np;webRender();}});\n" +
     "setInterval(function(){if(cur==='web'&&!EV&&loadSites(false))webRender();},1500);\n" +
-    "function show(n){cur=n;applyFb();if(n==='space')setTimeout(fbRender,0);if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
+    "function show(n){cur=n;applyFb();setTimeout(fbRender,0);if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
     "  ['help','space','web','apps','aju','cfg'].forEach(function(k){\n" +
     "    document.getElementById('p-'+k).className='pg'+(k===n?' on':'');});\n" +
     "  if(n==='cfg'){cfgSv('');}if(n==='cfg'||n==='aju')refresh();}\n" +
@@ -6595,7 +6598,7 @@ final class ArMenuPage {
     "  document.querySelectorAll('.lc').forEach(function(r){r.classList.toggle('dis',m===0);});\n" +
     "  var t=document.getElementById('lms');if(t)t.textContent=m===0?'Cardboard: valores prontos para o VR Box.':'Personalizado: ajuste cada item.';}\n" +
     "document.querySelectorAll('[data-lm]').forEach(function(b){b.onclick=function(){var m=+b.getAttribute('data-lm');setLm(m);act('set:lmode:'+m);setTimeout(refresh,300);};});\n" +
-    "function cfgSv(id){var g=document.getElementById('cgrid'),h=document.getElementById('cfgh');\n" +
+    "function cfgSv(id){CSV=id||'';fbRender();var g=document.getElementById('cgrid'),h=document.getElementById('cfgh');\n" +
     "  document.querySelectorAll('#p-cfg .sv').forEach(function(e){e.classList.remove('on');});\n" +
     "  g.style.display=id?'none':'';h.style.display=id?'none':'';\n" +
     "  if(id)document.getElementById('sv-'+id).classList.add('on');setTimeout(refresh,0);\n" +
@@ -6649,9 +6652,12 @@ final class ArMenuPage {
     "function pager(n,p,per){var np=Math.max(1,Math.ceil(n/per));if(np<2)return'';\n" +
     "  return hb('prev','&#8249;')+'<span class=\"pgn\">'+(p+1)+'/'+np+'</span>'+hb('next','&#8250;')}\n" +
     "var FB=false;\n" +
-    "function applyFb(){document.body.classList.toggle('fbm',FB&&cur==='space');}\n" +
+    "var CSV='';\n" +
+    "function applyFb(){document.body.classList.toggle('fbm',!!FB);}\n" +
     "function fbRender(){\n" +
-    "  if(!(FB&&cur==='space'))return;\n" +
+    "  if(!FB)return;\n" +
+    "  if(cur!=='space'){var np0=Math.max(1,Math.ceil(SITES.length/WPER)),o={m:cur==='web'?'web':'basic',ov:cur==='web'?EV:'',p:WP,np:cur==='web'?np0:1};\n" +
+    "    try{A.act('fbs:'+JSON.stringify(o))}catch(e){}return;}\n" +
     "  var st=S.st||{},n=S.view==='store'?S.cat.length:S.lib.length,per=S.view==='store'?PERS:PER,p=S.view==='store'?S.cp:S.page,np=Math.max(1,Math.ceil(n/per));\n" +
     "  try{A.act('fbs:'+JSON.stringify({v:S.view,del:!!S.del,fav:!!S.fav,act:!!st.active,p:p,np:np}))}catch(e){}\n" +
     "}\n" +
@@ -6690,7 +6696,20 @@ final class ArMenuPage {
     "    return c+'</div>'}).join('');\n" +
     "  b.innerHTML=(FB&&!n2)?'<div class=\"smsg\">Nenhum mundo ainda. Toque em baixar para importar.</div>':'<div class=\"sgrid\">'+cells+'</div>';\n" +
     "}\n" +
+    "function wCmd(c){\n" +
+    "  if(c==='fclose'){act('closemenu');return}\n" +
+    "  var np=Math.max(1,Math.ceil(SITES.length/WPER));\n" +
+    "  if(c==='fback'){if(cur==='web'&&EV){if(EV==='man')act('kb:off');ovShow('');}\n" +
+    "    else if(cur==='cfg'&&CSV)cfgSv('');else if(cur==='help')show('cfg');else act('closetab');return}\n" +
+    "  if(cur!=='web')return;\n" +
+    "  if(c==='prev'&&!EV){WP=(WP+np-1)%np;webRender();return}\n" +
+    "  if(c==='next'&&!EV){WP=(WP+1)%np;webRender();return}\n" +
+    "  var m={weblist:'add',webedit:'man',webdel:'del'}[c];if(!m)return;\n" +
+    "  if(EV==='man')act('kb:off');\n" +
+    "  ovShow(EV===m?'':m);\n" +
+    "}\n" +
     "function sCmd(c){\n" +
+    "  if(cur!=='space'){wCmd(c);return}\n" +
     "  var st=S.st||{};\n" +
     "  if(c==='prev'||c==='next'){var d=c==='prev'?-1:1;\n" +
     "    if(S.view==='store'){var np=Math.max(1,Math.ceil(S.cat.length/PERS));S.cp=(S.cp+d+np)%np}\n" +
@@ -7842,18 +7861,24 @@ final class ArFbarPage {
     "</style></head><body>\n" +
     "<div id=\"bar\"></div>\n" +
     "<script>\n" +
-    "var A=window.ArMenu,O={v:'lib',del:false,fav:false,act:false,p:0,np:1};\n" +
+    "var A=window.ArMenu,O={m:'space',v:'lib',del:false,fav:false,act:false,p:0,np:1};\n" +
     "var IC={\n" +
     " back:'<svg viewBox=\"0 0 24 24\"><path d=\"M15 5l-7 7 7 7\"/></svg>',\n" +
     " dl:'<svg viewBox=\"0 0 24 24\"><path d=\"M12 4v11\"/><path d=\"M7.5 11l4.5 4.5 4.5-4.5\"/><path d=\"M5 19h14\"/></svg>',\n" +
     " heart:'<svg viewBox=\"0 0 24 24\"><path d=\"M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z\"/></svg>',\n" +
     " trash:'<svg viewBox=\"0 0 24 24\"><path d=\"M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3\"/></svg>',\n" +
     " out:'<svg viewBox=\"0 0 24 24\"><path d=\"M9 4H5v16h4\"/><path d=\"M16 8l4 4-4 4\"/><path d=\"M20 12H9\"/></svg>',\n" +
+    " list:'<svg viewBox=\"0 0 24 24\"><path d=\"M9 6h11M9 12h11M9 18h11\"/><path d=\"M4.5 6h.01M4.5 12h.01M4.5 18h.01\"/></svg>',\n" +
+    " edit:'<svg viewBox=\"0 0 24 24\"><path d=\"M4 20h4L19 9l-4-4L4 16z\"/><path d=\"M13.5 6.5l4 4\"/></svg>',\n" +
     " xx:'<svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>'};\n" +
     "function b(c,ic,on,cl){return'<div class=\"b'+(cl?' '+cl:'')+(on?' on':'')+'\" data-c=\"'+c+'\">'+ic+'</div>'}\n" +
     "function render(){\n" +
     "  var pg=(O.v!=='choose'&&O.np>1)?'<div class=\"p\">'+b('prev','<svg viewBox=\"0 0 24 24\"><path d=\"M14 6l-6 6 6 6\"/></svg>')+'<span>'+(O.p+1)+'/'+O.np+'</span>'+b('next','<svg viewBox=\"0 0 24 24\"><path d=\"M10 6l6 6-6 6\"/></svg>')+'</div>':'';\n" +
-    "  document.getElementById('bar').innerHTML=b('fback',IC.back)+b('add',IC.dl,O.v!=='lib')+b('fav',IC.heart,O.fav,'fv')+b('trash',IC.trash,O.del)\n" +
+    "  var el=document.getElementById('bar');\n" +
+    "  if(O.m==='basic'){el.innerHTML=b('fback',IC.back)+'<div class=\"s\"></div>'+b('fclose',IC.xx);return;}\n" +
+    "  if(O.m==='web'){var pw=(!O.ov&&O.np>1)?'<div class=\"p\">'+b('prev','<svg viewBox=\"0 0 24 24\"><path d=\"M14 6l-6 6 6 6\"/></svg>')+'<span>'+(O.p+1)+'/'+O.np+'</span>'+b('next','<svg viewBox=\"0 0 24 24\"><path d=\"M10 6l6 6-6 6\"/></svg>')+'</div>':'';\n" +
+    "    el.innerHTML=b('fback',IC.back)+b('weblist',IC.list,O.ov==='add')+b('webedit',IC.edit,O.ov==='man')+b('webdel',IC.trash,O.ov==='del')+'<div class=\"s\"></div>'+pw+b('fclose',IC.xx);return;}\n" +
+    "  el.innerHTML=b('fback',IC.back)+b('add',IC.dl,O.v!=='lib')+b('fav',IC.heart,O.fav,'fv')+b('trash',IC.trash,O.del)\n" +
     "    +(O.act?b('exit',IC.out):'')+'<div class=\"s\"></div>'+pg+b('fclose',IC.xx);\n" +
     "}\n" +
     "function fbSet(o){O=o;render();}\n" +
