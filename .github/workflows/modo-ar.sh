@@ -2,7 +2,7 @@
 # Modo AR (6DoF) do VR Launcher: tudo do 6DoF fica neste arquivo.
 # Para atualizar: envie um modo-ar.sh novo para o repositorio, substituindo este.
 set -e
-echo "modo-ar.sh: Fase 23 - desempenho A: paineis escondidos pausados, mao estavel, menos alocacoes, medidores (2026-11-24)"
+echo "modo-ar.sh: Fase 24 - configuracoes em caixas, personalizar, icone de engrenagem gordinho, botao fechar (2026-12-02)"
 mkdir -p app/src/main/java/com/vr/launcher
 cat > /tmp/vr_orig_ui.js <<'JSEOF'
 var tabAju = mk2('tab', '<div class="tt">AJUSTES</div><div class="cfl"></div>'); tabAju.style.zIndex = 200;
@@ -4781,6 +4781,9 @@ final class ArRenderer implements GLSurfaceView.Renderer {
     GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);
   }
 
+  /** Botao X da aba do menu: fecha so a aba, o trilho continua. */
+  void closeTabNow() { closeTab(); }
+
   private void hideMenu() {
     menuOpen = false;
     closeTab();
@@ -5291,15 +5294,22 @@ final class ArRenderer implements GLSurfaceView.Renderer {
         c.drawLine(14f, 32f, 48f, 32f, p); c.drawLine(72f, 32f, 84f, 32f, p); c.drawCircle(60f, 32f, 10f, p);
         c.drawLine(14f, 64f, 24f, 64f, p); c.drawLine(48f, 64f, 84f, 64f, p); c.drawCircle(36f, 64f, 10f, p);
         break;
-      case 11: { // engrenagem: aro com 8 dentes e furo central
-        p.setStrokeWidth(6f);
-        c.drawCircle(48f, 48f, 20f, p);
-        c.drawCircle(48f, 48f, 7f, p);
+      case 11: { // engrenagem gordinha: 8 dentes largos e arredondados + miolo
+        p.setStrokeWidth(8f);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        Path g = new Path();
         for (int i = 0; i < 8; i++) {
-          double an = i * Math.PI / 4.0;
-          float ca = (float) Math.cos(an), sa = (float) Math.sin(an);
-          c.drawLine(48f + ca * 27f, 48f + sa * 27f, 48f + ca * 36f, 48f + sa * 36f, p);
+          double a0 = i * Math.PI / 4.0;
+          double[][] q = {{29f, -15.0}, {38f, -10.0}, {38f, 10.0}, {29f, 15.0}};
+          for (int j = 0; j < 4; j++) {
+            double an = a0 + Math.toRadians(q[j][1]);
+            float x = 48f + (float) (q[j][0] * Math.cos(an)), y = 48f + (float) (q[j][0] * Math.sin(an));
+            if (i == 0 && j == 0) g.moveTo(x, y); else g.lineTo(x, y);
+          }
         }
+        g.close();
+        c.drawPath(g, p);
+        c.drawCircle(48f, 48f, 10f, p);
         break;
       }
       case 14:  // web: globo com meridiano e paralelos
@@ -5882,6 +5892,7 @@ public class ArActivity extends Activity {
     if (a == null) return;
     if ("orig".equals(a)) { exitToOriginal(); return; }
     if ("center".equals(a)) { renderer.recenter(); return; }
+    if ("closetab".equals(a)) { queueGl(new Runnable() { @Override public void run() { renderer.closeTabNow(); } }); return; }
     if ("gpu".equals(a)) { tracker.toggleDelegate(); savePrefs(); return; }
     if ("hybrid".equals(a)) { renderer.toggleHybrid(); savePrefs(); return; }
     if ("stereo".equals(a)) {
@@ -6326,7 +6337,30 @@ final class ArMenuPage {
     ".vk{position:absolute;top:8px;left:-9px;width:18px;height:18px;border-radius:50%;background:#fff}\n" +
     ".vrow{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}\n" +
     ".vrow .hb{height:40px;min-width:40px;margin:0}\n" +
-    "#p-cfg .row{min-height:44px;padding:4px 12px;margin-bottom:5px}\n" +
+    "#p-cfg .row{min-height:46px;padding:4px 10px;margin-bottom:0;background:transparent;border-radius:12px}\n" +
+    ".bx{margin:0 0 14px;flex:none}\n" +
+    ".bt0{font-family:'Exo 2',system-ui,sans-serif;font-size:12px;font-weight:300;letter-spacing:2.6px;text-transform:uppercase;opacity:.72;margin:0 6px 7px}\n" +
+    ".card{border-radius:20px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.10);padding:4px 6px}\n" +
+    ".it{border-bottom:1px solid rgba(255,255,255,.07)}\n" +
+    ".it:last-child{border-bottom:0}\n" +
+    ".pill{display:flex;align-items:center;gap:6px;height:32px;padding:0 9px 0 14px;border-radius:16px;background:rgba(255,255,255,.13);font-size:13px;flex:none;min-width:78px;justify-content:center}\n" +
+    ".pill svg,.cvx{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s;flex:none}\n" +
+    ".it.open .pill{background:rgba(255,255,255,.26)}\n" +
+    ".it.open .pill svg,.it.open .cvx{transform:rotate(180deg)}\n" +
+    ".exp{display:none;padding:2px 4px 8px}\n" +
+    ".it.open>.exp{display:block}\n" +
+    ".exp .row{background:rgba(255,255,255,.05);margin:4px 0}\n" +
+    ".exp .note{font-size:12px;opacity:.6;margin:6px 4px 0}\n" +
+    ".chs{display:flex;gap:8px;padding:6px 4px 4px}\n" +
+    ".ch{flex:1;height:54px;border-radius:15px;background:rgba(255,255,255,.07);border:2px solid transparent;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px}\n" +
+    ".ch small{font-size:11px;opacity:.6}\n" +
+    ".ch.sel{border-color:#5eead4;background:rgba(94,234,212,.10)}\n" +
+    ".ch:active{background:rgba(255,255,255,.2);color:#fff}\n" +
+    "#xb{position:absolute;right:12px;top:10px;width:34px;height:34px;border-radius:17px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;z-index:9}\n" +
+    "#xb svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}\n" +
+    "#xb:active{background:#fff;color:#000}\n" +
+    ".pg>h1,.pg>.hd{padding-right:46px}\n" +
+    "#main{position:relative}\n" +
     ".seg{display:flex;gap:6px;flex:none}\n" +
     ".sb{min-width:46px;height:34px;padding:0 10px;border-radius:10px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;font-size:14px}\n" +
     ".sb.on{background:#5eead4;color:#04201c}\n" +
@@ -6352,6 +6386,7 @@ final class ArMenuPage {
     "</style></head>\n" +
     "<body><div id=\"app\">\n" +
     "<div id=\"main\">\n" +
+    "  <div id=\"xb\" data-x=\"1\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></div>\n" +
     "  <div class=\"pg\" id=\"p-help\"><div class=\"hd\"><div class=\"back\" data-go=\"cfg\">&lsaquo; Voltar</div><h1>AJUDA</h1></div><div class=\"hl\">\n" +
     "    <div class=\"hi\"><b>Pin&ccedil;a</b> (polegar + indicador) &mdash; toca e clica</div>\n" +
     "    <div class=\"hi\"><b>Pin&ccedil;a na barra</b> e arrastar &mdash; move; <b>no canto</b> e puxar &mdash; muda o tamanho</div>\n" +
@@ -6366,28 +6401,12 @@ final class ArMenuPage {
     "    <div class=\"ov\" id=\"wov\"><div class=\"hd\" id=\"woh\"></div><div class=\"lst\" id=\"wob\"></div></div></div>\n" +
     "  <div class=\"pg\" id=\"p-apps\"><h1>APLICATIVOS</h1><div class=\"soon\">Em breve</div></div>\n" +
     "  <div class=\"pg\" id=\"p-aju\"><h1>AJUSTES</h1><div class=\"vs\"><div class=\"vc\"><div class=\"cv\" data-v=\"vol\"></div><div class=\"sl v\" data-k=\"vol\" data-min=\"0\" data-max=\"100\"><div class=\"fl\"></div><svg viewBox=\"0 0 24 24\"><path d=\"M4 9h4l5-4v14l-5-4H4z\"/><path d=\"M16.5 9a4 4 0 0 1 0 6\"/><path d=\"M19 6.5a8 8 0 0 1 0 11\"/></svg></div><div class=\"nm2\">VOLUME</div></div><div class=\"vc\"><div class=\"cv\" data-v=\"bri\"></div><div class=\"sl v\" data-k=\"bri\" data-min=\"2\" data-max=\"100\"><div class=\"fl\"></div><svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1\"/></svg></div><div class=\"nm2\">BRILHO</div></div><div class=\"vc\"><div class=\"cv\" data-v=\"room\"></div><div class=\"sl v\" data-k=\"room\" data-min=\"0\" data-max=\"100\"><div class=\"fl\"></div><svg viewBox=\"0 0 24 24\"><path d=\"M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z\"/></svg></div><div class=\"nm2\">QUARTO</div></div></div></div>\n" +
-    "  <div class=\"pg\" id=\"p-lente\"><div class=\"hd\"><div class=\"back\" data-go=\"cfg\">&lsaquo; Voltar</div><h1>CORRE&Ccedil;&Atilde;O DE LENTE</h1></div>\n" +
-    "    <div class=\"row\"><div class=\"t\"><b>Modo de lente</b><span id=\"lms\">Cardboard: valores prontos para o VR Box.</span></div><div class=\"seg\"><div class=\"sb\" data-lm=\"0\">Cardboard</div><div class=\"sb\" data-lm=\"1\">Personalizado</div></div></div>\n" +
-    "<div class=\"row lc\"><div class=\"t\"><b>Campo de vis&atilde;o</b><span>Em graus. Maior = imagem mais ampla, menos zoom.</span></div><div class=\"sl\" data-k=\"lfov\" data-min=\"60\" data-max=\"120\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"lfov\"></div></div>\n" +
-    "<div class=\"row lc\"><div class=\"t\"><b>Dist&acirc;ncia entre os olhos (IPD)</b><span>Em mm. Padr&atilde;o 64.</span></div><div class=\"sl\" data-k=\"ipd\" data-min=\"50\" data-max=\"75\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"ipd\"></div></div>\n" +
-    "<div class=\"row lc\"><div class=\"t\"><b>Separa&ccedil;&atilde;o das imagens</b><span>Em mm. Positivo afasta, negativo aproxima.</span></div><div class=\"sl\" data-k=\"sep\" data-min=\"-20\" data-max=\"20\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"sep\"></div></div>\n" +
-    "<div class=\"row lc\"><div class=\"t\"><b>Altura das imagens</b><span>Em mm. Positivo sobe a imagem.</span></div><div class=\"sl\" data-k=\"vsep\" data-min=\"-15\" data-max=\"15\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"vsep\"></div></div>\n" +
-    "<div class=\"row lc\"><div class=\"t\"><b>Tamanho da imagem</b><span>Em %. Reduz ou amplia cada olho.</span></div><div class=\"sl\" data-k=\"lsize\" data-min=\"60\" data-max=\"120\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"lsize\"></div></div>\n" +
-    "<div class=\"row lc\"><div class=\"t\"><b>Corre&ccedil;&atilde;o de distor&ccedil;&atilde;o</b><span>100% = Cardboard. Compensa o efeito da lente.</span></div><div class=\"sl\" data-k=\"ldist\" data-min=\"0\" data-max=\"200\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"ldist\"></div></div>\n" +
-    "<div class=\"row\"><div class=\"t\"><b>Nitidez do mundo</b><span>Agu\u00e7a imagens e v\u00eddeos 360 (sempre ajust\u00e1vel).</span></div><div class=\"sl\" data-k=\"sharp\" data-min=\"0\" data-max=\"100\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"sharp\"></div></div>\n" +
-    "    <div class=\"row lc\" data-act=\"set:lreset:0\"><div class=\"t\"><b>Restaurar padr&otilde;es</b><span>Valores do modo personalizado (vale s&oacute; no modo Est&eacute;reo).</span></div><div class=\"chev\">&#8634;</div></div>\n" +
-    "  </div>\n" +
     "  <div class=\"pg\" id=\"p-cfg\"><h1>CONFIGURA&Ccedil;&Otilde;ES</h1>\n" +
-    "    <div class=\"row\" data-act=\"gpu\"><div class=\"t\"><b>IA da m&atilde;o na GPU</b><span>Mais r&aacute;pido. Se travar, use a CPU.</span></div><div class=\"sw\" id=\"swg\"><i></i></div></div>\n" +
-    "    <div class=\"row\" data-go=\"help\"><div class=\"t\"><b>Ajuda e gestos</b><span>Como usar a m&atilde;o no modo 6DoF.</span></div><div class=\"chev\">&rsaquo;</div></div>\n" +
-    "    <div class=\"row\" data-act=\"stereo\"><div class=\"t\"><b>Est&eacute;reo (VR Box)</b><span>Divide a tela em duas, uma imagem para cada olho.</span></div><div class=\"sw\" id=\"sws\"><i></i></div></div>\n" +
-    "    <div class=\"row\"><div class=\"t\"><b>Zoom das janelas</b><span>Dist&acirc;ncia das janelas: quanto maior, mais longe.</span></div><div class=\"seg\" id=\"zseg\"><div class=\"sb\" data-z=\"1\">1x</div><div class=\"sb\" data-z=\"2\">2x</div><div class=\"sb\" data-z=\"3\">3x</div><div class=\"sb\" data-z=\"4\">4x</div><div class=\"sb\" data-z=\"5\">5x</div></div></div>\n" +
-    "    <div class=\"row\"><div class=\"t\"><b>Zoom do menu</b><span>Tamanho do menu quando ele abre (2x = padr&atilde;o).</span></div><div class=\"seg\" id=\"mseg\"><div class=\"sb\" data-m=\"1\">1x</div><div class=\"sb\" data-m=\"2\">2x</div><div class=\"sb\" data-m=\"3\">3x</div><div class=\"sb\" data-m=\"4\">4x</div><div class=\"sb\" data-m=\"5\">5x</div></div></div>\n" +
-    "    <div class=\"row\"><div class=\"t\"><b>Clique</b><span>Como a m&atilde;o clica.</span></div><div class=\"seg\"><div class=\"sb on\" data-c=\"0\">Pin&ccedil;a</div><div class=\"sb off\" data-c=\"1\">Empurrar</div></div></div>\n" +
-    "    <div class=\"row\"><div class=\"t\"><b>Fechar a pin&ccedil;a</b><span>Dist&acirc;ncia dos dedos para clicar.</span></div><div class=\"sl\" data-k=\"pOn\" data-min=\"6\" data-max=\"30\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"pOn\"></div></div>\n" +
-    "    <div class=\"row\"><div class=\"t\"><b>Soltar a pin&ccedil;a</b><span>Dist&acirc;ncia dos dedos para soltar.</span></div><div class=\"sl\" data-k=\"pOff\" data-min=\"10\" data-max=\"50\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"pOff\"></div></div>\n" +
-    "    <div class=\"row\" data-go=\"lente\"><div class=\"t\"><b>Corre&ccedil;&atilde;o de lente</b><span>Dist&acirc;ncia entre olhos, separa&ccedil;&atilde;o, tamanho e distor&ccedil;&atilde;o.</span></div><div class=\"chev\">&rsaquo;</div></div>\n" +
-    "    <div class=\"row\" data-act=\"hybrid\"><div class=\"t\"><b>Modo h&iacute;brido</b><span>Usa o girosc&oacute;pio quando o ARCore perde o rastreio.</span></div><div class=\"sw\" id=\"swh\"><i></i></div></div>\n" +
+    "    <div class=\"bx\"><div class=\"bt0\">Personalizar</div><div class=\"card\"><div class=\"it\" id=\"it-z\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Zoom da interface</b><span>Dist&acirc;ncia das janelas: quanto maior, mais longe.</span></div><div class=\"pill\"><span id=\"pl-z\">1x</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" id=\"zseg\" style=\"padding:4px 0\"><div class=\"sb\" data-z=\"1\">1x</div><div class=\"sb\" data-z=\"2\">2x</div><div class=\"sb\" data-z=\"3\">3x</div><div class=\"sb\" data-z=\"4\">4x</div><div class=\"sb\" data-z=\"5\">5x</div></div></div></div><div class=\"it\" id=\"it-m\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Zoom do menu</b><span>Tamanho do menu quando ele abre (2x = padr&atilde;o).</span></div><div class=\"pill\"><span id=\"pl-m\">2x</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\" id=\"mseg\" style=\"padding:4px 0\"><div class=\"sb\" data-m=\"1\">1x</div><div class=\"sb\" data-m=\"2\">2x</div><div class=\"sb\" data-m=\"3\">3x</div><div class=\"sb\" data-m=\"4\">4x</div><div class=\"sb\" data-m=\"5\">5x</div></div></div></div><div class=\"it\" id=\"it-ba\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Barra de abas</b></div><div class=\"pill\"><span id=\"pl-ba\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-em\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de mundos</b></div><div class=\"pill\"><span id=\"pl-em\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-ew\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de web</b></div><div class=\"pill\"><span id=\"pl-ew\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-ea\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de conte&uacute;do de apps</b></div><div class=\"pill\"><span id=\"pl-ea\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-es\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de menu</b></div><div class=\"pill\"><span id=\"pl-es\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-eh\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Estilo de m&atilde;os</b></div><div class=\"pill\"><span id=\"pl-eh\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-av\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Assistente de voz</b></div><div class=\"pill\"><span id=\"pl-av\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div><div class=\"it\" id=\"it-rc\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Restaurar conte&uacute;dos abertos</b></div><div class=\"pill\"><span id=\"pl-rc\">Padr&atilde;o</span><svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div></div><div class=\"exp\"><div class=\"seg\"><div class=\"sb on\">Padr&atilde;o</div></div><div class=\"note\">Mais op&ccedil;&otilde;es em breve.</div></div></div></div></div>\n" +
+    "    <div class=\"bx\"><div class=\"bt0\">Intera&ccedil;&atilde;o</div><div class=\"card\"><div class=\"chs\"><div class=\"ch sel\" data-c=\"0\" id=\"ch0\">Pin&ccedil;a</div><div class=\"ch\" data-c=\"1\" id=\"ch1\">Empurrar <small>em breve</small></div></div><div id=\"pset\"><div class=\"row\"><div class=\"t\"><b>Fechar a pin&ccedil;a</b><span>Dist&acirc;ncia dos dedos para clicar.</span></div><div class=\"sl\" data-k=\"pOn\" data-min=\"6\" data-max=\"30\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"pOn\"></div></div><div class=\"row\"><div class=\"t\"><b>Soltar a pin&ccedil;a</b><span>Dist&acirc;ncia dos dedos para soltar.</span></div><div class=\"sl\" data-k=\"pOff\" data-min=\"10\" data-max=\"50\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"pOff\"></div></div></div></div></div>\n" +
+    "    <div class=\"bx\"><div class=\"bt0\">IA</div><div class=\"card\"><div class=\"it\"><div class=\"row\" data-act=\"gpu\"><div class=\"t\"><b>IA da m&atilde;o na GPU</b><span>Mais r&aacute;pido. Se travar, use a CPU.</span></div><div class=\"sw\" id=\"swg\"><i></i></div></div></div><div class=\"it\"><div class=\"row\" data-act=\"hybrid\"><div class=\"t\"><b>Modo h&iacute;brido</b><span>Usa o girosc&oacute;pio quando o ARCore perde o rastreio.</span></div><div class=\"sw\" id=\"swh\"><i></i></div></div></div></div></div>\n" +
+    "    <div class=\"bx\"><div class=\"bt0\">Est&eacute;reo VR</div><div class=\"card\"><div class=\"it\"><div class=\"row\" data-act=\"stereo\"><div class=\"t\"><b>Modo VR (VR Box)</b><span>Divide a tela em duas, uma imagem para cada olho.</span></div><div class=\"sw\" id=\"sws\"><i></i></div></div></div><div class=\"it\" id=\"it-len\"><div class=\"row\" data-tg=\"1\"><div class=\"t\"><b>Configura&ccedil;&atilde;o de lente</b><span>Dist&acirc;ncia entre olhos, separa&ccedil;&atilde;o, tamanho e distor&ccedil;&atilde;o.</span></div><svg class=\"cvx\" viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg></div><div class=\"exp\"><div class=\"row\"><div class=\"t\"><b>Modo de lente</b><span id=\"lms\">Cardboard: valores prontos para o VR Box.</span></div><div class=\"seg\"><div class=\"sb\" data-lm=\"0\">Cardboard</div><div class=\"sb\" data-lm=\"1\">Personalizado</div></div></div><div class=\"row lc\"><div class=\"t\"><b>Campo de vis&atilde;o</b><span>Em graus. Maior = imagem mais ampla, menos zoom.</span></div><div class=\"sl\" data-k=\"lfov\" data-min=\"60\" data-max=\"120\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"lfov\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Dist&acirc;ncia entre os olhos (IPD)</b><span>Em mm. Padr&atilde;o 64.</span></div><div class=\"sl\" data-k=\"ipd\" data-min=\"50\" data-max=\"75\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"ipd\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Separa&ccedil;&atilde;o das imagens</b><span>Em mm. Positivo afasta, negativo aproxima.</span></div><div class=\"sl\" data-k=\"sep\" data-min=\"-20\" data-max=\"20\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"sep\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Altura das imagens</b><span>Em mm. Positivo sobe a imagem.</span></div><div class=\"sl\" data-k=\"vsep\" data-min=\"-15\" data-max=\"15\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"vsep\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Tamanho da imagem</b><span>Em %. Reduz ou amplia cada olho.</span></div><div class=\"sl\" data-k=\"lsize\" data-min=\"60\" data-max=\"120\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"lsize\"></div></div><div class=\"row lc\"><div class=\"t\"><b>Corre&ccedil;&atilde;o de distor&ccedil;&atilde;o</b><span>100% = Cardboard. Compensa o efeito da lente.</span></div><div class=\"sl\" data-k=\"ldist\" data-min=\"0\" data-max=\"200\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"ldist\"></div></div><div class=\"row\"><div class=\"t\"><b>Nitidez do mundo</b><span>Agu\u00e7a imagens e v\u00eddeos 360 (sempre ajust\u00e1vel).</span></div><div class=\"sl\" data-k=\"sharp\" data-min=\"0\" data-max=\"100\"><div class=\"tr\"><div class=\"fl\"></div></div><div class=\"kn\"></div></div><div class=\"cv\" data-v=\"sharp\"></div></div><div class=\"row lc\" data-act=\"set:lreset:0\"><div class=\"t\"><b>Restaurar padr&otilde;es</b><span>Valores do modo personalizado (vale s&oacute; no modo Est&eacute;reo).</span></div><div class=\"chev\">&#8634;</div></div></div></div></div></div>\n" +
+    "    <div class=\"bx\"><div class=\"bt0\">Ajuda e gestos</div><div class=\"card\"><div class=\"it\"><div class=\"row\" data-go=\"help\"><div class=\"t\"><b>Ajuda e gestos</b><span>Como usar a m&atilde;o no modo 6DoF.</span></div><div class=\"chev\">&rsaquo;</div></div></div></div></div>\n" +
     "  </div>\n" +
     "</div></div>\n" +
     "<div id=\"toast\"></div>\n" +
@@ -6455,9 +6474,9 @@ final class ArMenuPage {
     "  else if(k==='prev'){WP=(WP+np-1)%np;webRender();}else if(k==='next'){WP=(WP+1)%np;webRender();}});\n" +
     "setInterval(function(){if(cur==='web'&&!EV&&loadSites(false))webRender();},1500);\n" +
     "function show(n){cur=n;if(n==='web'){loadSites(true);if(EV)ovShow('');webRender();}if(n==='space'){S.sel=null;S.sig='';setTimeout(sTick,0);sRender();}\n" +
-    "  ['help','space','web','apps','aju','lente','cfg'].forEach(function(k){\n" +
+    "  ['help','space','web','apps','aju','cfg'].forEach(function(k){\n" +
     "    document.getElementById('p-'+k).className='pg'+(k===n?' on':'');});\n" +
-    "  if(n==='cfg'||n==='aju'||n==='lente')refresh();}\n" +
+    "  if(n==='cfg'||n==='aju')refresh();}\n" +
     "function refresh(){var s={};try{s=JSON.parse(A.state())}catch(e){}\n" +
     "  document.getElementById('swg').className='sw'+(s.gpu?' on':'');\n" +
     "  document.getElementById('swh').className='sw'+(s.hybrid?' on':'');\n" +
@@ -6492,11 +6511,18 @@ final class ArMenuPage {
     "  document.querySelectorAll('.lc').forEach(function(r){r.classList.toggle('dis',m===0);});\n" +
     "  var t=document.getElementById('lms');if(t)t.textContent=m===0?'Cardboard: valores prontos para o VR Box.':'Personalizado: ajuste cada item.';}\n" +
     "document.querySelectorAll('[data-lm]').forEach(function(b){b.onclick=function(){var m=+b.getAttribute('data-lm');setLm(m);act('set:lmode:'+m);setTimeout(refresh,300);};});\n" +
-    "function setMz(z){document.querySelectorAll('[data-m]').forEach(function(b){b.className='sb'+(+b.getAttribute('data-m')===z?' on':'');});}\n" +
+    "function setMz(z){var pl=document.getElementById('pl-m');if(pl)pl.textContent=z+'x';document.querySelectorAll('[data-m]').forEach(function(b){b.className='sb'+(+b.getAttribute('data-m')===z?' on':'');});}\n" +
     "document.querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){var z=+b.getAttribute('data-m');setMz(z);act('set:mzoom:'+z);};});\n" +
-    "function setZoomUi(z){document.querySelectorAll('[data-z]').forEach(function(b){b.className='sb'+(+b.getAttribute('data-z')===z?' on':'');});}\n" +
+    "function setZoomUi(z){var pl=document.getElementById('pl-z');if(pl)pl.textContent=z+'x';document.querySelectorAll('[data-z]').forEach(function(b){b.className='sb'+(+b.getAttribute('data-z')===z?' on':'');});}\n" +
     "document.querySelectorAll('[data-z]').forEach(function(b){b.onclick=function(){var z=+b.getAttribute('data-z');setZoomUi(z);act('set:zoom:'+z);};});\n" +
-    "document.querySelectorAll('[data-c]').forEach(function(b){b.onclick=function(){if(b.getAttribute('data-c')==='1')toast('Empurrar: em breve');};});\n" +
+    "document.querySelectorAll('#p-cfg [data-c]').forEach(function(b){b.onclick=function(){\n" +
+    "  if(b.getAttribute('data-c')==='1'){toast('Empurrar: em breve');return;}\n" +
+    "  var ps=document.getElementById('pset'),sh=ps.style.display==='none';ps.style.display=sh?'block':'none';\n" +
+    "  b.classList.toggle('sel',true);if(sh)setTimeout(refresh,0);};});\n" +
+    "document.querySelectorAll('[data-tg]').forEach(function(r){r.onclick=function(){var it=r.parentNode,open=!it.classList.contains('open');\n" +
+    "  if(it.parentNode.classList.contains('card')&&it.id!=='it-len'){it.parentNode.querySelectorAll('.it.open').forEach(function(o){if(o!==it)o.classList.remove('open');});}\n" +
+    "  it.classList.toggle('open',open);if(open)setTimeout(refresh,0);};});\n" +
+    "document.getElementById('xb').onclick=function(){act('closetab');};\n" +
     "document.querySelectorAll('[data-go]').forEach(function(e){e.onclick=function(){show(e.getAttribute('data-go'));};});\n" +
     "document.querySelectorAll('[data-act]').forEach(function(e){e.onclick=function(){\n" +
     "  var a=e.getAttribute('data-act');act(a);\n" +
