@@ -2,7 +2,7 @@
 # Modo AR (6DoF) do VR Launcher: tudo do 6DoF fica neste arquivo.
 # Para atualizar: envie um modo-ar.sh novo para o repositorio, substituindo este.
 set -e
-echo "modo-ar.sh: Fase 27 - barra flutuante independente (janela propria) acima da aba (2026-12-02)"
+echo "modo-ar.sh: Fase 28 - barra flutuante sem esticar e sem barra de mover (2026-12-02)"
 mkdir -p app/src/main/java/com/vr/launcher
 cat > /tmp/vr_orig_ui.js <<'JSEOF'
 var tabAju = mk2('tab', '<div class="tt">AJUSTES</div><div class="cfl"></div>'); tabAju.style.zIndex = 200;
@@ -3888,7 +3888,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
       GLES20.glUniform1f(winFlatLoc, w.panel.got ? 0f : 1f);
       GLES20.glUniform2f(winHalfLoc, w.hw * w.s, w.hh * w.s);
       GLES20.glUniform2f(winHalfVLoc, w.hw * w.s, w.hh * w.s);
-      GLES20.glUniform1f(winRadLoc, CORNER_R * w.s);
+      GLES20.glUniform1f(winRadLoc, Math.min(CORNER_R, w.hh) * w.s);
       GLES20.glUniform1f(winSLoc, w.s);
       GLES20.glUniform1f(winDimLoc, w == loadWin ? 1f : dimV);
       GLES20.glUniform1f(winGlassLoc, w == helloWin ? 2f : (w == tabWin || w == moreWin || w == fbarWin) ? 1f : 0f);
@@ -3919,8 +3919,8 @@ final class ArRenderer implements GLSurfaceView.Renderer {
       boolean cornOn = (sizeWin == w) || (hov && hoverRegion == R_CORNER);
       boolean barAct = dragWin == w || (hb && dragWin == helloWin), cornAct = sizeWin == w;
       float ba = barOn ? 0.95f : 0.55f, ca = cornOn ? 0.95f : 0.5f;
-      boolean showCorner = !w.kb && w != helloWin && w != loadWin && (w.menu || w.resizeOn);
-      if ((hb || (!w.kb && w != helloWin)) && w != loadWin) quad(barTex, 0f, barCy(w), BAR_W * (barOn ? 1.15f : 0.62f), BAR_H * (barOn ? 1.2f : 0.7f), barAct ? 0.37f : 1f, barAct ? 0.92f : 1f, barAct ? 0.83f : 1f, ba, dimV);
+      boolean showCorner = !w.kb && w != helloWin && w != loadWin && w != fbarWin && (w.menu || w.resizeOn);
+      if ((hb || (!w.kb && w != helloWin)) && w != loadWin && w != fbarWin) quad(barTex, 0f, barCy(w), BAR_W * (barOn ? 1.15f : 0.62f), BAR_H * (barOn ? 1.2f : 0.7f), barAct ? 0.37f : 1f, barAct ? 0.92f : 1f, barAct ? 0.83f : 1f, ba, dimV);
       if (showCorner) quad(cornerTex, w.hw - 0.013f, -w.hh + 0.013f, CS * (cornOn ? 1.2f : 0.8f), CS * (cornOn ? 1.2f : 0.8f), cornAct ? 0.37f : 1f, cornAct ? 0.92f : 1f, cornAct ? 0.83f : 1f, ca, dimV);
       if (!w.menu) {
         boolean curveOn = hov && hoverRegion == R_CURVE;
@@ -3968,7 +3968,13 @@ final class ArRenderer implements GLSurfaceView.Renderer {
   private static float barCy(Win w) { return -(w.hh + 0.028f); }
   private static float rnOf(Win w) { return w.hw / CURVE_TH; }
 
+  private FloatBuffer fbarVB = null;
+
   private FloatBuffer winVertsOf(Win w) {
+    if (w == fbarWin) {   // a barra e baixa e larga: geometria propria (a das abas e 16:9)
+      if (fbarVB == null) fbarVB = floatBuf(new float[]{-w.hw, -w.hh, 0f, w.hw, -w.hh, 0f, -w.hw, w.hh, 0f, w.hw, w.hh, 0f});
+      return fbarVB;
+    }
     int a = w.menu ? 0 : aspectIdx;
     if (a == 0) return winVerts;
     if (winVA[a] == null) winVA[a] = floatBuf(new float[]{-w.hw, -w.hh, 0f, w.hw, -w.hh, 0f, -w.hw, w.hh, 0f, w.hw, w.hh, 0f});
@@ -4628,6 +4634,7 @@ final class ArRenderer implements GLSurfaceView.Renderer {
   private int region(Win w, float x, float y) {
     regElem = 0;
     if (w == helloWin || w == loadWin) return R_NONE;
+    if (w == fbarWin) return (Math.abs(x) <= w.hw && Math.abs(y) <= w.hh) ? R_BODY : R_NONE;   // sem barra de mover: faz parte da aba
     if (w.rail) {
       float barY = -RAIL_H - 0.034f;
       if (Math.abs(x) <= 0.05f && Math.abs(y - barY) <= 0.026f && menuReveal > 0.9f) return R_BAR;
